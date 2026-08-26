@@ -41,11 +41,10 @@
 				.join(" ");
 		}
 
-		if (typeof value === "string" || value instanceof String) {
+		if (value !== null) {
 			if (app.settings.hiddenTags.contains(key)) {
 				return undefined;
 			}
-
 			const markdownContainer = createSpan();
 			MarkdownRenderer.render(
 				app.app,
