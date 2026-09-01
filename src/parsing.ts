@@ -6,7 +6,7 @@ import { Component, MarkdownRenderer } from "obsidian";
 import store from "./store"
 import { Writable, get, writable } from "svelte/store"
 import Fraction from "fraction.js";
-import { matchQuantities } from "./quantities";
+import { matchQuantities, QtyFormatType, UnitSystem } from "./quantities";
 import ScaledQuantity from "./ScaledQuantity.svelte";
 import { ComponentType } from "svelte";
 
@@ -22,6 +22,14 @@ export interface ParsedRecipeSection {
     sideComponents: Array<ParsedRecipeComponent>;
     mainComponents: Array<ParsedRecipeComponent>;
 }
+export interface QuantityEntry {
+    key: string;
+    matchText: string;
+    value: Fraction;
+    format: QtyFormatType;
+    unit: string | null;
+}
+
 export interface ParsedRecipe {
     title: string;
     thumbnailPath: string;
@@ -29,9 +37,20 @@ export interface ParsedRecipe {
     sections: Array<ParsedRecipeSection>;
     renderedMarkdownParent: HTMLElement;
     qtyScaleStore: Writable<Fraction>;
+    quantityEntries: Array<QuantityEntry>;
 }
 
-function parseForQty(plugin: RecipeViewPlugin, n: Node, qtyScaleStore: Writable<Fraction>) {
+function parseForQty(
+    plugin: RecipeViewPlugin,
+    n: Node,
+    qtyScaleStore: Writable<Fraction>,
+    parseKeyCounter: { n: number },
+    keyPrefix: string,
+    overrides: Record<string, string>,
+    onOverrideChange: (key: string, unit: string | null) => void,
+    recipeStandard: UnitSystem,
+    quantityEntries: Array<QuantityEntry>,
+) {
     if (n.nodeType == Node.ELEMENT_NODE) {
         if (
             (n as HTMLElement).hasAttribute("data-qty") ||
@@ -55,6 +74,14 @@ function parseForQty(plugin: RecipeViewPlugin, n: Node, qtyScaleStore: Writable<
             const qtyTarget = createEl("span");
             qtyTarget.setAttribute("data-qty", "true");
             parent.insertBefore(qtyTarget, n);
+            const qtyKey = `${keyPrefix}-${parseKeyCounter.n++}`;
+            quantityEntries.push({
+                key: qtyKey,
+                matchText: n.textContent!.slice(match.index, match.index + match.length),
+                value: match.value.value,
+                format: match.value.format,
+                unit: match.unit,
+            });
             new ScaledQuantity({
                 target: qtyTarget,
                 props: {
@@ -62,6 +89,10 @@ function parseForQty(plugin: RecipeViewPlugin, n: Node, qtyScaleStore: Writable<
                     format: match.value.format,
                     unit: match.unit,
                     qtyScaleStore: qtyScaleStore,
+                    qtyKey: qtyKey,
+                    ingredientOverrides: overrides,
+                    onOverrideChange: onOverrideChange,
+                    recipeStandard: recipeStandard,
                 },
             });
             currentIndex = (match.index || currentIndex) + match.length;
@@ -75,33 +106,46 @@ function parseForQty(plugin: RecipeViewPlugin, n: Node, qtyScaleStore: Writable<
 
     if (n.hasChildNodes()) {
         Array.from(n.childNodes).forEach((c) =>
-            parseForQty(plugin, c, qtyScaleStore)
+            parseForQty(plugin, c, qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries)
         );
     }
 }
 
-function injectQuantities(plugin: RecipeViewPlugin, parsedRecipe: ParsedRecipe) {
-    parsedRecipe.sections.flatMap((s) => s.sideComponents.concat(s.mainComponents)).map((c) => {
+function injectQuantities(
+    plugin: RecipeViewPlugin,
+    parsedRecipe: ParsedRecipe,
+    parseKeyCounter: { n: number },
+    overrides: Record<string, string>,
+    onOverrideChange: (key: string, unit: string | null) => void,
+    recipeStandard: UnitSystem,
+    quantityEntries: Array<QuantityEntry>,
+) {
+    let compIdx = 0;
+    parsedRecipe.sections
+        .flatMap((s) => s.sideComponents.concat(s.mainComponents))
+        .sort((a, b) => a.origIndex - b.origIndex)
+        .map((c) => {
+        const keyPrefix = `c${compIdx++}`;
         switch (c.type) {
             case RecipeLeaf:
                 Array.from((c.props.childNodesOf as HTMLElement).querySelectorAll("[data-qty-parse]"))
-                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore));
+                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries));
                 break;
 
             case SelectableStepList:
                 if (c.props.kind == "ol") {
                     Array.from((c.props.list as HTMLElement).querySelectorAll("[data-qty-parse]"))
-                        .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore));
+                        .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries));
                 } else {
                     (c.props.list as Array<HTMLElement>).forEach((p) => {
                         Array.from(p.querySelectorAll("[data-qty-parse]"))
-                            .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore));
+                            .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries));
                     })
                 }
                 break;
 
             case CheckableIngredientList:
-                parseForQty(plugin, (c.props.list as HTMLElement), parsedRecipe.qtyScaleStore);
+                parseForQty(plugin, (c.props.list as HTMLElement), parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries);
                 break;
 
             default:
@@ -111,7 +155,10 @@ function injectQuantities(plugin: RecipeViewPlugin, parsedRecipe: ParsedRecipe) 
 }
 
 export function parseRecipeMarkdown(
-    plugin: RecipeViewPlugin, text: string, path: string, component: Component
+    plugin: RecipeViewPlugin, text: string, path: string, component: Component,
+    overrides: Record<string, string> = {},
+    onOverrideChange: (key: string, unit: string | null) => void = () => {},
+    recipeStandard: UnitSystem = UnitSystem.METRIC,
 ) {
     // Create our object to store the result.
     // - When we want to render HTML elements created from rendering the markdown, we need
@@ -130,10 +177,12 @@ export function parseRecipeMarkdown(
         }],
         renderedMarkdownParent: createDiv(),
         qtyScaleStore: writable(new Fraction(1)),
+        quantityEntries: [],
     };
 
     MarkdownRenderer.render(plugin.app, text, result.renderedMarkdownParent, path, component);
 
+    const savedState = plugin.getRecipeState(path);
 
     const radioName = `selectable-steps-${get(store.counter)}`;
     store.counter.update((n) => n + 1);
@@ -191,16 +240,6 @@ export function parseRecipeMarkdown(
         // get rid of the display: none frontmatter
         if (item.matches("pre.frontmatter")) {
             continue;
-        }
-
-        // Detect **Servings**: N and extract the number
-        if (item.nodeName == "P") {
-            const text = item.textContent || "";
-            const servingsMatch = text.match(/^\s*\*?\*?Servings\*?\*?\s*:\s*(\d+)\s*$/);
-            if (servingsMatch) {
-                result.servings = parseInt(servingsMatch[1]);
-                continue;
-            }
         }
 
         // Extract the first image as a thumbnail
@@ -295,7 +334,13 @@ export function parseRecipeMarkdown(
         });
     }
 
-    injectQuantities(plugin, result);
+    // Use saved servings from state if available
+    if (savedState) {
+        result.servings = savedState.servings;
+    }
+
+    const parseKeyCounter = { n: 0 };
+    injectQuantities(plugin, result, parseKeyCounter, overrides, onOverrideChange, recipeStandard, result.quantityEntries);
 
     return result;
 }

@@ -2,7 +2,6 @@
 	import { App, ColorComponent, MarkdownRenderer, TFile } from "obsidian";
 	import { RecipeView } from "./recipe-view";
 	import { plugin } from "./store";
-	import { mainModule } from "process";
 	import RecipeViewPlugin from "./main";
 
 	export let thumbnailPath: string | undefined;

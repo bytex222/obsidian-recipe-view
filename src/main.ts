@@ -1,9 +1,18 @@
 import { App, Plugin, PluginSettingTab, Setting, WorkspaceLeaf, addIcon, TFile } from 'obsidian';
-import { DEFAULT_UNIT } from './quantities';
+import { DEFAULT_UNIT, UnitSystem } from './quantities';
 
 import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
 import store from './store';
 import { WHISK_SVG } from './whisk';
+
+export interface RecipeState {
+	servings: number;
+	unitSystem: UnitSystem;
+	defaultUnitSystem: UnitSystem;
+	ingredientOverrides: Record<string, string>;
+	defaultServings: number;
+	defaultIngredientOverrides: Record<string, string>;
+}
 
 interface RecipeViewPluginSettings {
 	sideColumnRegex: string;
@@ -14,6 +23,9 @@ interface RecipeViewPluginSettings {
 	singleColumnMaxWidth: number;
 	showBulletsTwoColumn: boolean;
 	hiddenTags: Array<string>;
+	unitSystem: UnitSystem;
+	tag: string;
+	recipeStates: Record<string, RecipeState>;
 }
 
 export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
@@ -25,12 +37,15 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	singleColumnMaxWidth: 600,
 	showBulletsTwoColumn: false,
 	hiddenTags: [],
+	unitSystem: UnitSystem.METRIC,
+	tag: '',
+	recipeStates: {},
 }
 
 export default class RecipeViewPlugin extends Plugin {
 	settings: RecipeViewPluginSettings = DEFAULT_SETTINGS;
 	
-	private manualViewChange: boolean = false;
+	private manualViewChange = false;
 
 	async onload() {
 		await this.loadSettings();
@@ -134,6 +149,15 @@ export default class RecipeViewPlugin extends Plugin {
 	async saveSettings() {
 		await this.saveData(this.settings);
 	}
+
+	getRecipeState(path: string): RecipeState | undefined {
+		return this.settings.recipeStates[path];
+	}
+
+	setRecipeState(path: string, state: RecipeState) {
+		this.settings.recipeStates[path] = state;
+		this.saveSettings();
+	}
 }
 
 class RecipeViewSettingsTab extends PluginSettingTab {
@@ -172,6 +196,18 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.unitRegex)
 				.onChange(async (value) => {
 					this.plugin.settings!.unitRegex = value;
+					await this.plugin.saveSettings();
+				}));
+
+		new Setting(containerEl)
+			.setName('Default unit system')
+			.setDesc('The default unit system for recipe conversions. Can be overridden per-recipe and per-ingredient.')
+			.addDropdown(dropdown => dropdown
+				.addOption(UnitSystem.METRIC, 'Metric')
+				.addOption(UnitSystem.IMPERIAL, 'Imperial')
+				.setValue(this.plugin.settings!.unitSystem)
+				.onChange(async (value) => {
+					this.plugin.settings!.unitSystem = value as UnitSystem;
 					await this.plugin.saveSettings();
 				}));
 

@@ -1,24 +1,221 @@
 import Fraction from "fraction.js";
 
-/** Matches numbers of the forms e.g. 1, 1.5, 1/2, 3 1/2, 5-3/4 */
-export const NUMBER = new RegExp(/\d+(([\s-]+\d+)?\/\d+|\.\d+)?/)
-
-/** Matches a whole bunch of common units that you would want to scale in recipes */
-export const UNIT = new RegExp(/tb?sp?s?\.?|tablespoons?|teaspoons?|k?g|(kilo)?grams?|cups?|m?Ls?|millilit(re|er)s?|lit(re|er)s?|(fl.?|fluid)?\s+(oz\.?|ounces?)|pounds?|lbs?\.?|sticks?/i)
-
-/** Matches a number followed by some whitespace and a unit */
-export const NUMBER_WITH_UNIT = new RegExp("(?<number>" + NUMBER.source + ")\\s*(?<unit>" + UNIT.source + ")\\b", "ig");
-
-/** Matches a number at the start of a string by itself */
-export const START_NUMBER_ALONE = new RegExp("(?<startnumber>^" + NUMBER.source + ")\\b", "ig");
-export const RANGE_END_NUMBER   = new RegExp("(?<=" + NUMBER.source + "\\s*-\\s*)(?<endnumber>" + NUMBER.source + ")\\b", "ig");
-
-/** Matches either a number at the start of a string, or otherwise a number and unit */
-export const QUANTITY = new RegExp(NUMBER_WITH_UNIT.source + "|" + START_NUMBER_ALONE.source + "|" + RANGE_END_NUMBER.source, "ig");
+export const DEFAULT_UNIT = "tb?sp?s?\\.?|tablespoons?|teaspoons?|k?g|(kilo)?grams?|cups?|m?Ls?|millilit(re|er)s?|lit(re|er)s?|(fl.?|fluid)?\\s+(oz\\.?|ounces?)|pounds?|lbs?\\.?|sticks?";
 
 export enum QtyFormatType {
     FRACTION,
     DECIMAL,
+}
+
+export enum UnitSystem {
+    METRIC = "metric",
+    IMPERIAL = "imperial",
+}
+
+const VOLUME_UNITS = new Set(["mL", "L", "cups", "fl oz", "tbsp", "tsp", "stick"]);
+const MASS_UNITS = new Set(["g", "kg", "oz", "lb"]);
+
+export function unitDimension(canonical: string): "volume" | "mass" | null {
+    if (VOLUME_UNITS.has(canonical)) return "volume";
+    if (MASS_UNITS.has(canonical)) return "mass";
+    return null;
+}
+
+/**
+ * Normalise a unit string as matched by the unit regex into a canonical key.
+ * Unknown units are returned (lowercased, de-dotted) unchanged so their
+ * dimension resolves to null and they are treated as non-convertible.
+ */
+export function canonicalUnit(unit: string): string {
+    const u = unit.trim().toLowerCase().replace(/\.$/, "").replace(/\s+/g, " ");
+    if (/^(ml|mls|millilit(re|er)s?)$/.test(u)) return "mL";
+    if (/^(l|ls|lit(re|er)s?)$/.test(u)) return "L";
+    if (/^cups?$/.test(u)) return "cups";
+    if (/^(fl\.?\s?oz\.?|fluid\s+ounces?)$/.test(u)) return "fl oz";
+    if (/^(tbsps?|tablespoons?)$/.test(u)) return "tbsp";
+    if (/^(tsps?|teaspoons?)$/.test(u)) return "tsp";
+    if (/^sticks?$/.test(u)) return "stick";
+    if (/^(g|gs?|grams?)$/.test(u)) return "g";
+    if (/^(kgs?|kilograms?)$/.test(u)) return "kg";
+    if (/^(oz|ounces?)$/.test(u)) return "oz";
+    if (/^(lbs?|pounds?)$/.test(u)) return "lb";
+    return u;
+}
+
+/**
+ * Factor of each unit expressed in the dimension's base measure (mL for
+ * volume, g for mass). Cup/tbsp/tsp differ between standards: the metric cup is
+ * 250 mL with 15/5 mL spoons; the (US) imperial cup is 284.13 mL with US
+ * 14.787/4.929 mL spoons and 29.574 mL fl oz. Mass factors are identical across
+ * standards (avoirdupois) but keyed per-standard for a uniform code path.
+ */
+const STANDARD_FACTORS: Record<UnitSystem, Record<string, Fraction>> = {
+    [UnitSystem.METRIC]: {
+        "mL": new Fraction(1),
+        "L": new Fraction(1000),
+        "cups": new Fraction(250),
+        "tbsp": new Fraction(15),
+        "tsp": new Fraction(5),
+        "fl oz": new Fraction(29574, 1000),
+        "stick": new Fraction(118291, 1000),
+        "g": new Fraction(1),
+        "kg": new Fraction(1000),
+        "oz": new Fraction(283495, 10000),
+        "lb": new Fraction(453592, 1000),
+    },
+    [UnitSystem.IMPERIAL]: {
+        "mL": new Fraction(1),
+        "L": new Fraction(1000),
+        "cups": new Fraction(28413, 100),
+        "fl oz": new Fraction(29574, 1000),
+        "tbsp": new Fraction(14787, 1000),
+        "tsp": new Fraction(4929, 1000),
+        "stick": new Fraction(118291, 1000),
+        "g": new Fraction(1),
+        "kg": new Fraction(1000),
+        "oz": new Fraction(283495, 10000),
+        "lb": new Fraction(453592, 1000),
+    },
+};
+
+function getUnitFormat(canonical: string): QtyFormatType {
+    return /^(cups|tbsp|tsp|stick)$/.test(canonical) ? QtyFormatType.FRACTION : QtyFormatType.DECIMAL;
+}
+
+/** Units that can be displayed natively (without conversion) in a standard. */
+function isNativeUnit(unit: string, system: UnitSystem): boolean {
+    if (system === UnitSystem.METRIC) {
+        return ["mL", "L", "g", "kg", "cups", "tbsp", "tsp"].includes(unit);
+    }
+    return ["cups", "fl oz", "tbsp", "tsp", "stick", "oz", "lb"].includes(unit);
+}
+
+/** A display unit, carrying the measurement standard that defines its factors. */
+export interface DisplayUnit {
+    unit: string;
+    standard: UnitSystem;
+}
+
+/** Compact key for storing a DisplayUnit (e.g. `cups:imperial`, `mL:metric`). */
+export function displayKey(d: DisplayUnit): string {
+    return `${d.unit}:${d.standard}`;
+}
+
+/** Parse a stored display-unit key back into a DisplayUnit, or null if invalid. */
+export function parseUnitKey(key: string): DisplayUnit | null {
+    const idx = key.lastIndexOf(":");
+    if (idx <= 0) return null;
+    const unit = key.slice(0, idx);
+    const standard = key.slice(idx + 1);
+    if (standard !== UnitSystem.METRIC && standard !== UnitSystem.IMPERIAL) return null;
+    if (unitDimension(unit) === null) return null;
+    return { unit, standard };
+}
+
+/**
+ * The flat, combined cycle of units (spanning both standards) that clicking an
+ * ingredient's unit button advances through. Imperial units are labelled
+ * "(US Imperial)" at render time; metric units (including metric cups/spoons)
+ * are unlabelled.
+ */
+export function getAlternates(dimension: "volume" | "mass"): DisplayUnit[] {
+    if (dimension === "volume") {
+        return [
+            { unit: "mL", standard: UnitSystem.METRIC },
+            { unit: "L", standard: UnitSystem.METRIC },
+            { unit: "cups", standard: UnitSystem.METRIC },
+            { unit: "tbsp", standard: UnitSystem.METRIC },
+            { unit: "tsp", standard: UnitSystem.METRIC },
+            { unit: "fl oz", standard: UnitSystem.IMPERIAL },
+            { unit: "cups", standard: UnitSystem.IMPERIAL },
+            { unit: "tbsp", standard: UnitSystem.IMPERIAL },
+            { unit: "tsp", standard: UnitSystem.IMPERIAL },
+        ];
+    }
+    return [
+        { unit: "g", standard: UnitSystem.METRIC },
+        { unit: "kg", standard: UnitSystem.METRIC },
+        { unit: "oz", standard: UnitSystem.IMPERIAL },
+        { unit: "lb", standard: UnitSystem.IMPERIAL },
+    ];
+}
+
+/**
+ * The unit an ingredient should display as by default, given its original unit
+ * and the measurement standard currently in use. The original unit is kept when
+ * it is a native unit of that standard; otherwise a sensible default target is
+ * chosen (mL→cups, L→cups, g→oz, kg→lb for imperial; fl oz/stick→mL, oz/lb→g for
+ * metric).
+ */
+export function getDefaultDisplay(unit: string, standard: UnitSystem): DisplayUnit {
+    const canonical = canonicalUnit(unit);
+    const dim = unitDimension(canonical);
+    if (dim === null) return { unit: canonical, standard };
+    if (isNativeUnit(canonical, standard)) return { unit: canonical, standard };
+    if (dim === "volume") {
+        return { unit: standard === UnitSystem.METRIC ? "mL" : "cups", standard };
+    }
+    return { unit: standard === UnitSystem.METRIC ? "g" : (canonical === "kg" ? "lb" : "oz"), standard };
+}
+
+/** Human-readable label for a display unit (imperial units are disambiguated). */
+export function displayLabel(d: DisplayUnit): string {
+    return d.standard === UnitSystem.IMPERIAL ? `${d.unit} (US Imperial)` : d.unit;
+}
+
+export function getUnitSystem(unit: string): UnitSystem | null {
+    const canonical = canonicalUnit(unit);
+    const dim = unitDimension(canonical);
+    if (dim === null) return null;
+    return canonical === "mL" || canonical === "L" || canonical === "g" || canonical === "kg"
+        ? UnitSystem.METRIC
+        : UnitSystem.IMPERIAL;
+}
+
+/**
+ * Convert `value` from `fromUnit` (interpreted in `fromStandard`) to `toUnit`
+ * (in `toStandard`) within the same dimension. Returns null when the units are
+ * the same standard+unit, of different dimensions, or not convertible.
+ */
+export function convertUnitTo(
+    value: Fraction,
+    fromUnit: string,
+    fromStandard: UnitSystem,
+    toUnit: string,
+    toStandard: UnitSystem,
+): { value: Fraction; format: QtyFormatType } | null {
+    const from = canonicalUnit(fromUnit);
+    const to = canonicalUnit(toUnit);
+    if (from === to && fromStandard === toStandard) return null;
+    const dim = unitDimension(from);
+    if (dim === null || dim !== unitDimension(to)) return null;
+    const fromFactor = STANDARD_FACTORS[fromStandard][from];
+    const toFactor = STANDARD_FACTORS[toStandard][to];
+    if (fromFactor === undefined || toFactor === undefined) return null;
+    return { value: value.mul(fromFactor).div(toFactor), format: getUnitFormat(to) };
+}
+
+/**
+ * Convert `value` to a target measurement standard. The output unit is
+ * `preferredUnit` when given, otherwise the standard's default display unit.
+ * Returns null when the unit is already a native unit of the target standard.
+ */
+export function convertUnit(
+    value: Fraction,
+    unit: string,
+    targetSystem: UnitSystem,
+    preferredUnit?: string,
+): { value: Fraction; unit: string; format: QtyFormatType } | null {
+    const canonical = canonicalUnit(unit);
+    const dim = unitDimension(canonical);
+    if (dim === null) return null;
+    const target: DisplayUnit = preferredUnit
+        ? { unit: canonicalUnit(preferredUnit), standard: targetSystem }
+        : getDefaultDisplay(unit, targetSystem);
+    if (target.unit === canonical) return null;
+    const converted = convertUnitTo(value, unit, targetSystem, target.unit, target.standard);
+    if (converted === null) return null;
+    return { value: converted.value, unit: target.unit, format: converted.format };
 }
 
 /**
@@ -90,18 +287,238 @@ export function matchQuantities(str: string, unitRegex: string) {
         return {
             index: match.index,
             length: match[0].length,
-            value: quantityStringsToValue(match.groups!.number || match.groups!.startnumber || match.groups!.endnumber, match.groups!.unit),
+            value: quantityStringsToValue(match.groups!.number || match.groups!.startnumber, match.groups!.unit),
             unit: match.groups!.unit || null,
         }
     });
 }
 
-export function formatQuantity(value: Fraction, format: QtyFormatType, scale: Fraction, unicodeFractions: boolean) {
-    value = value.mul(scale);
-    if (format == QtyFormatType.FRACTION) {
-        value = value.d == 3 ? value : new Fraction(Math.round(16 * new Fraction(value).valueOf()), 16);
-        return unicodeFractions ? reUnicodeFractions(value.toFraction(true)) : value.toFraction(true);
-    } else {
-        return value.toString();
+const NICE_FRACTION_STEPS: Fraction[] = [
+    new Fraction(1, 8),
+    new Fraction(1, 4),
+    new Fraction(1, 3),
+    new Fraction(1, 2),
+    new Fraction(2, 3),
+    new Fraction(3, 4),
+    new Fraction(7, 8),
+];
+const SNAP_TOLERANCE = new Fraction(1, 32);
+
+/**
+ * Snap a value to the nearest "nice" fraction (eighths, quarters, thirds,
+ * halves) when within tolerance, preserving the integer part. Returns the
+ * snapped Fraction, or null when the value is not close to a nice fraction.
+ */
+export function snapToNiceFraction(value: Fraction): Fraction | null {
+    if (value.s === 0) return new Fraction(0);
+    const negative = value.s < 0;
+    const abs = value.abs();
+    const whole = Math.floor(abs.valueOf());
+    const frac = abs.sub(whole).valueOf();
+
+    let best = new Fraction(0);
+    let bestDiff = frac;
+    const toOne = 1 - frac;
+    if (toOne < bestDiff) {
+        bestDiff = toOne;
+        best = new Fraction(1);
     }
+    for (const step of NICE_FRACTION_STEPS) {
+        const diff = Math.abs(frac - step.valueOf());
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            best = step;
+        }
+    }
+    if (bestDiff > SNAP_TOLERANCE.valueOf()) return null;
+
+    const result = new Fraction(whole).add(best);
+    return negative ? result.mul(-1) : result;
+}
+
+function formatDecimal(value: Fraction): string {
+    const rounded = Math.round(value.valueOf() * 1000) / 1000;
+    return String(rounded);
+}
+
+/**
+ * Format a quantity for display. The base value is snapped to a nice fraction
+ * when it's close (or rounded to 3 decimal places), then scaled, so rounding is
+ * applied to the original value once rather than compounding through scaling.
+ */
+export function formatQuantity(value: Fraction, format: QtyFormatType, scale: Fraction, unicodeFractions: boolean) {
+    const snapped = snapToNiceFraction(value);
+    const base = snapped ?? new Fraction(Math.round(value.valueOf() * 1000), 1000);
+    const scaled = base.mul(scale);
+    const display = snapToNiceFraction(scaled);
+    if (display !== null) {
+        return unicodeFractions ? reUnicodeFractions(display.toFraction(true)) : display.toFraction(true);
+    }
+    return formatDecimal(scaled);
+}
+
+export interface BakeableQuantity {
+    value: Fraction;
+    format: QtyFormatType;
+    unit: string | null;
+    unitOverride: string | null;
+    matchText: string;
+}
+
+export interface BakeFailure {
+    matchText: string;
+    reason: string;
+}
+
+export interface BakeResult {
+    text: string | null;
+    failures: Array<BakeFailure>;
+}
+
+/**
+ * Map normalized text offsets back to raw text offsets.
+ * `normalizedText` is derived from `rawText` by NFKD normalisation and replacing
+ * `\u2044` with `/`; unicode fractions expand to more characters, so the two
+ * strings can have different lengths. This walks both strings and, for every
+ * character in `normalizedText`, returns the index in `rawText` it came from.
+ */
+export function normToRawMap(rawText: string, normalizedText: string): number[] {
+    const rawPos: number[] = [];
+    let i = 0;
+    let j = 0;
+    while (j < rawText.length) {
+        const expansion = rawText[j].normalize("NFKD").replaceAll("\u2044", "/");
+        for (let k = 0; k < expansion.length; k++) {
+            rawPos[i++] = j;
+        }
+        j++;
+    }
+    rawPos[i] = rawText.length;
+    return rawPos;
+}
+
+/**
+ * Bake the current displayed (scaled and unit-converted) quantities into the raw
+ * markdown text.
+ * 
+ * Each parsed quantity is associated, in document order, with the first raw
+ * match whose text equals its `matchText`. Raw matches that were never parsed
+ * (frontmatter, headings, `data-qty-no-parse` spans, code blocks, tables, etc.)
+ * are skipped rather than aborting the rewrite. Quantities that can't be
+ * associated with a raw match (e.g. bare numbers the DOM parse matched at the
+ * start of a text node that are mid-line in the raw markdown, like `3` in
+ * `- 3 cloves garlic`) are located directly as standalone tokens. Returns the
+ * modified text, or a list of failures when one or more parsed quantities
+ * cannot be located in the raw text (in which case it is not safe to rewrite
+ * the file).
+ */
+export function bakeScaledQuantities(
+    rawText: string,
+    unitRegex: string,
+    scale: Fraction,
+    unicodeFractions: boolean,
+    displayStandard: UnitSystem,
+    quantities: Array<BakeableQuantity>,
+    recipeStandard: UnitSystem = displayStandard,
+): BakeResult {
+    const normalizedText = rawText.normalize("NFKD").replaceAll("\u2044", "/");
+    const rawMatches = matchQuantities(normalizedText, unitRegex);
+    const rawPos = normToRawMap(rawText, normalizedText);
+
+    const failures: Array<BakeFailure> = [];
+    const replacements: Array<{ startRaw: number; endRaw: number; newText: string }> = [];
+    let rawIdx = 0;
+    let cursor = 0;
+
+    for (const qty of quantities) {
+        // Compute the baked replacement text for this quantity once. The target
+        // display unit comes from the per-ingredient override (a unit:standard
+        // key) or the display standard's default; the original unit is
+        // interpreted in the recipe's standard.
+        const target: DisplayUnit = qty.unitOverride
+            ? (parseUnitKey(qty.unitOverride) ?? getDefaultDisplay(qty.unit ?? "", displayStandard))
+            : getDefaultDisplay(qty.unit ?? "", displayStandard);
+        const converted = qty.unit
+            ? convertUnitTo(qty.value, qty.unit, recipeStandard, target.unit, target.standard)
+            : null;
+        const displayValue = converted ? converted.value : qty.value;
+        const displayFormat = converted ? converted.format : qty.format;
+        const displayUnitOut = converted ? target.unit : qty.unit;
+        const scaledText = formatQuantity(displayValue, displayFormat, scale, unicodeFractions);
+        const newText = displayUnitOut ? `${scaledText} ${displayUnitOut}` : scaledText;
+
+        // Try to associate with a raw match first (exact matchQuantities tokenisation).
+        let match: { index: number; length: number } | null = null;
+        for (let i = rawIdx; i < rawMatches.length; i++) {
+            const candidate = rawMatches[i];
+            if (normalizedText.slice(candidate.index!, candidate.index! + candidate.length) === qty.matchText) {
+                rawIdx = i + 1;
+                match = { index: candidate.index!, length: candidate.length };
+                break;
+            }
+        }
+
+        if (match === null) {
+            // Fallback: locate the matchText as a standalone token in the raw
+            // text, skipping positions that overlap a raw match.
+            const fallbackIndex = findMatchText(normalizedText, rawMatches, qty.matchText, cursor);
+            if (fallbackIndex === -1) {
+                failures.push({
+                    matchText: qty.matchText,
+                    reason: "couldn't be found in the raw note text",
+                });
+                continue;
+            }
+            match = { index: fallbackIndex, length: qty.matchText.length };
+        }
+
+        cursor = match.index! + match.length;
+        const startRaw = rawPos[match.index!];
+        const endRaw = rawPos[match.index! + match.length];
+
+        replacements.push({ startRaw, endRaw, newText });
+    }
+
+    if (failures.length > 0) {
+        return { text: null, failures };
+    }
+
+    let result = rawText;
+    for (let i = replacements.length - 1; i >= 0; i--) {
+        const { startRaw, endRaw, newText } = replacements[i];
+        result = result.slice(0, startRaw) + newText + result.slice(endRaw);
+    }
+    return { text: result, failures: [] };
+}
+
+/**
+ * Locate `matchText` in `normalizedText` as a standalone token, starting the
+ * search at `fromIndex`. The match must not be immediately preceded by a
+ * letter, digit or period, must not be immediately followed by a letter or
+ * digit, and must not overlap any raw quantity match. Returns the character
+ * index in `normalizedText`, or -1 if it can't be found.
+ */
+function findMatchText(
+    normalizedText: string,
+    rawMatches: Array<{ index: number | undefined; length: number }>,
+    matchText: string,
+    fromIndex: number,
+): number {
+    const escaped = matchText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(?<![\\p{L}\\p{Nd}.])${escaped}(?![\\p{L}\\p{Nd}])`, "gu");
+    re.lastIndex = fromIndex;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(normalizedText)) !== null) {
+        const idx = m.index;
+        const overlapsRaw = rawMatches.some(
+            (rm) =>
+                rm.index !== undefined &&
+                idx < rm.index + rm.length &&
+                rm.index < idx + matchText.length,
+        );
+        if (!overlapsRaw) {
+            return idx;
+        }
+    }
+    return -1;
 }
