@@ -12,16 +12,34 @@
 	}
 
 	function changeChecked(index: number, e: Event) {
+		const input = e.target as HTMLInputElement;
 		list.children
 			.item(index)
 			?.setAttr(
 				"data-checked",
-				(e.target as HTMLInputElement).checked ? "true" : "false",
+				input.checked ? "true" : "false",
 			);
+		// Clear the purple highlight immediately when a pointer unchecks the item
+		// (the change event fires after the toggle completes, so blurring here is
+		// safe). Keyboard toggles keep focus for the tab-highlight workflow.
+		if (!input.checked && pointerClick) {
+			input.blur();
+		}
+		pointerClick = false;
 	}
 
 	function itemAt(index: number): HTMLElement {
 		return (list.children.item(index) as HTMLLIElement)!;
+	}
+
+	let pointerClick = false;
+
+	function handleIngredientClick(e: MouseEvent) {
+		// Only pointer clicks count; keyboard clicks (detail 0) keep focus so the
+		// Tab/Space highlight workflow still works.
+		if (e.detail > 0) {
+			pointerClick = true;
+		}
 	}
 </script>
 
@@ -30,7 +48,8 @@
 		{#each list.children as _, i}
 			<li>
 				<div class="leaf">
-					<label>
+					<!-- svelte-ignore a11y-no-noninteractive-element-interactions a11y-click-events-have-key-events -->
+					<label on:click={handleIngredientClick}>
 						<!-- Persist checkbox state on component re-construction by setting
 					data-checked on the underlying LI element from the rendered markdown.
 					-->

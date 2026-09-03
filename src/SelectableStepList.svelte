@@ -1,50 +1,44 @@
 <script lang="ts">
 	import RecipeLeaf from "./RecipeLeaf.svelte";
 
-	export let list: HTMLOListElement | Array<HTMLElement>;
-	export let kind: string;
+	export let list: HTMLOListElement;
 	export let radioName: string;
 
 	function olChildren() {
-		return (list as HTMLOListElement).children;
+		return list.children;
 	}
 
 	function olChild(index: number) {
 		return olChildren().item(index)! as HTMLElement;
 	}
 
-	function pList() {
-		return list as Array<HTMLElement>;
+	function selectStep(e: MouseEvent) {
+		if (e.target instanceof HTMLElement && e.target.closest("a, button, input")) {
+			return;
+		}
+		const radio = (e.currentTarget as HTMLElement)?.querySelector("input[type=radio]") as HTMLInputElement | null;
+		if (radio && !radio.checked) {
+			radio.checked = true;
+			radio.dispatchEvent(new Event("change", { bubbles: true }));
+		}
 	}
 </script>
 
-{#if kind == "ol"}
-	<!-- means steps is the children of an OL element -->
-	<div>
-		<ol class="recipe-mutex-select">
-			{#each olChildren() as _, i}
-				<li>
-					<div class="leaf">
-						<label>
-							<input type="radio" name={radioName} />
-							<RecipeLeaf childNodesOf={olChild(i)} asTag="span" />
-						</label>
-					</div>
-				</li>
-			{/each}
-		</ol>
-	</div>
-{:else if kind == "p"}
-	<!-- means steps is an array of P elements -->
-	{#each pList() as p}
-		<div class="leaf">
-			<label>
-				<input type="radio" name={radioName} />
-				<RecipeLeaf childNodesOf={p} asTag="p" />
-			</label>
-		</div>
-	{/each}
-{/if}
+<div>
+	<ol class="recipe-mutex-select">
+		{#each olChildren() as _, i}
+			<li>
+				<!-- svelte-ignore a11y-click-events-have-key-events a11y-no-static-element-interactions -->
+				<div class="leaf" on:click={selectStep}>
+					<label>
+						<input type="radio" name={radioName} />
+						<RecipeLeaf childNodesOf={olChild(i)} asTag="span" />
+					</label>
+				</div>
+			</li>
+		{/each}
+	</ol>
+</div>
 
 <style>
 	li {
@@ -89,8 +83,17 @@
 		);
 	}
 
+	.leaf:not(:has(input[type="radio"]:checked)):hover {
+		background-color: var(--background-modifier-hover);
+	}
+
 	.leaf:has(input[type="radio"]:focus) {
 		box-shadow: inset 0px 0px 0px var(--border-width)
 			var(--interactive-accent);
+	}
+
+	:global(.recipe-card .done) {
+		opacity: 0.4;
+		color: var(--text-faint);
 	}
 </style>

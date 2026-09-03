@@ -130,15 +130,8 @@ function injectQuantities(
                 break;
 
             case SelectableStepList:
-                if (c.props.kind == "ol") {
-                    Array.from((c.props.list as HTMLElement).querySelectorAll("[data-qty-parse]"))
-                        .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries));
-                } else {
-                    (c.props.list as Array<HTMLElement>).forEach((p) => {
-                        Array.from(p.querySelectorAll("[data-qty-parse]"))
-                            .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries));
-                    })
-                }
+                Array.from((c.props.list as HTMLElement).querySelectorAll("[data-qty-parse]"))
+                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries));
                 break;
 
             case CheckableIngredientList:
@@ -271,34 +264,10 @@ export function parseRecipeMarkdown(
                 type: SelectableStepList,
                 props: {
                     list: item,
-                    kind: "ol",
                     radioName: radioName,
                 },
                 origIndex: i,
             });
-            continue;
-        }
-
-        // If we're sending a paragraph to the main column, then make it selectable
-        if (item.nodeName == "P" && currentColumn == "mainComponents") {
-            const prev = result.sections[currentSection][currentColumn][result.sections[currentSection][currentColumn].length - 1];
-            if (
-                prev &&
-                prev.type == SelectableStepList &&
-                prev.props.kind == "p"
-            ) {
-                (prev.props.list as Array<HTMLElement>).push(item as HTMLElement);
-            } else {
-                result.sections[currentSection][currentColumn].push({
-                    type: SelectableStepList,
-                    props: {
-                        list: [item],
-                        kind: "p",
-                        radioName: radioName,
-                    },
-                    origIndex: i,
-                });
-            }
             continue;
         }
 

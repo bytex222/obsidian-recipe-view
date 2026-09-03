@@ -178,6 +178,23 @@
 		}
 	}
 
+	function updateStepProgress() {
+		const radios = container.querySelectorAll(
+			"input[type=radio]"
+		) as NodeListOf<HTMLInputElement>;
+		let checkedIndex = -1;
+		for (let i = 0; i < radios.length; i++) {
+			if (radios.item(i).checked) {
+				checkedIndex = i;
+				break;
+			}
+		}
+		radios.forEach((radio, i) => {
+			const step = (radio as HTMLElement).closest("li") ?? (radio as HTMLElement).closest(".leaf");
+			step?.classList.toggle("done", checkedIndex !== -1 && i < checkedIndex);
+		});
+	}
+
 	function advanceStep(focusOnly: boolean) {
 		const steps = container.querySelectorAll(
 			"input[type=radio]"
@@ -188,11 +205,13 @@
 					steps.item(i + 1).checked = true;
 				if (focusOnly || steps.item(i + 1))
 					steps.item(focusOnly ? i : i + 1).focus();
+				if (!focusOnly) updateStepProgress();
 				return;
 			}
 		}
 		if (!focusOnly) steps.item(0).checked = true;
 		steps.item(0).focus();
+		if (!focusOnly) updateStepProgress();
 	}
 
 	function retreatStep() {
@@ -203,8 +222,16 @@
 			if (steps.item(i).checked) {
 				steps.item(i - 1).checked = true;
 				steps.item(i - 1).focus();
+				updateStepProgress();
 				return;
 			}
+		}
+	}
+
+	function handleStepChange(e: Event) {
+		const target = e.target as HTMLInputElement;
+		if (target.tagName === "INPUT" && target.type === "radio") {
+			updateStepProgress();
 		}
 	}
 
@@ -237,6 +264,7 @@
 	bind:clientWidth={containerWidth}
 	bind:this={container}
 	on:keypress={handleKeypress}
+	on:change={handleStepChange}
 	role="document"
 >
 	{#if isBelowSingleColumnWidth != false || twoColumnSideComponents.length == 0 || twoColumnMainComponents.flat().length == 0}

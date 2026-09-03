@@ -48,7 +48,7 @@ Put ingredients under a `## Ingredients` heading, as a bulleted list — one ing
 
 ### Directions
 
-Put the method under a `## Directions` heading, as a numbered list (`1.`, `2.`, …). Each step becomes a selectable step on the card. Standalone paragraphs in the main column also become selectable steps.
+Put the method under a `## Directions` heading, as a numbered list (`1.`, `2.`, …). Each step becomes a selectable step on the card.
 
 ```markdown
 ## Directions
