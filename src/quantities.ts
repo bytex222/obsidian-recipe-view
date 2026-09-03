@@ -10,6 +10,7 @@ export enum QtyFormatType {
 export enum UnitSystem {
     METRIC = "metric",
     IMPERIAL = "imperial",
+    IMPERIAL_US = "imperial_us",
 }
 
 const VOLUME_UNITS = new Set(["mL", "L", "cups", "fl oz", "tbsp", "tsp", "stick"]);
@@ -43,19 +44,61 @@ export function canonicalUnit(unit: string): string {
 }
 
 /**
+ * Fixed per-system cup/tbsp/tsp sizes in mL. Used for display/conversion when
+ * the single-cup set is disabled; the three preset buttons in settings also fill
+ * the single-cup set's editable values.
+ */
+export interface CupSpoonSizes {
+    cupMl: number;
+    tbspMl: number;
+    tspMl: number;
+}
+
+export const CUP_SPOON_PRESETS: Record<UnitSystem, CupSpoonSizes> = {
+    [UnitSystem.METRIC]: { cupMl: 250, tbspMl: 15, tspMl: 5 },
+    [UnitSystem.IMPERIAL]: { cupMl: 284.13, tbspMl: 17.76, tspMl: 5.92 },
+    [UnitSystem.IMPERIAL_US]: { cupMl: 236.59, tbspMl: 14.79, tspMl: 4.93 },
+};
+
+export interface UnitConfig {
+    cupMl: number;
+    tbspMl: number;
+    tspMl: number;
+    useSingleCupSet: boolean;
+    enabledSystems: Array<UnitSystem>;
+}
+
+const DEFAULT_CONFIG: UnitConfig = {
+    cupMl: 250,
+    tbspMl: 15,
+    tspMl: 5,
+    useSingleCupSet: true,
+    enabledSystems: [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US],
+};
+
+let unitConfig: UnitConfig = { ...DEFAULT_CONFIG };
+
+/** Apply the plugin's unit settings to the conversion engine. */
+export function setUnitConfig(config: UnitConfig): void {
+    unitConfig = config;
+}
+
+export function getUnitConfig(): UnitConfig {
+    return unitConfig;
+}
+
+/**
  * Factor of each unit expressed in the dimension's base measure (mL for
- * volume, g for mass). Cup/tbsp/tsp differ between standards: the metric cup is
- * 250 mL with 15/5 mL spoons; the (US) imperial cup is 284.13 mL with US
- * 14.787/4.929 mL spoons and 29.574 mL fl oz. Mass factors are identical across
- * standards (avoirdupois) but keyed per-standard for a uniform code path.
+ * volume, g for mass). Cup/tbsp/tsp are intentionally absent: their factors are
+ * resolved by {@link factorFor} from the configured single-cup set (or the
+ * per-system presets) rather than being hardcoded per standard. Mass factors are
+ * identical across standards (avoirdupois) but keyed per-standard for a uniform
+ * code path.
  */
 const STANDARD_FACTORS: Record<UnitSystem, Record<string, Fraction>> = {
     [UnitSystem.METRIC]: {
         "mL": new Fraction(1),
         "L": new Fraction(1000),
-        "cups": new Fraction(250),
-        "tbsp": new Fraction(15),
-        "tsp": new Fraction(5),
         "fl oz": new Fraction(29574, 1000),
         "stick": new Fraction(118291, 1000),
         "g": new Fraction(1),
@@ -66,10 +109,17 @@ const STANDARD_FACTORS: Record<UnitSystem, Record<string, Fraction>> = {
     [UnitSystem.IMPERIAL]: {
         "mL": new Fraction(1),
         "L": new Fraction(1000),
-        "cups": new Fraction(28413, 100),
+        "fl oz": new Fraction(2841, 100),
+        "stick": new Fraction(118291, 1000),
+        "g": new Fraction(1),
+        "kg": new Fraction(1000),
+        "oz": new Fraction(283495, 10000),
+        "lb": new Fraction(453592, 1000),
+    },
+    [UnitSystem.IMPERIAL_US]: {
+        "mL": new Fraction(1),
+        "L": new Fraction(1000),
         "fl oz": new Fraction(29574, 1000),
-        "tbsp": new Fraction(14787, 1000),
-        "tsp": new Fraction(4929, 1000),
         "stick": new Fraction(118291, 1000),
         "g": new Fraction(1),
         "kg": new Fraction(1000),
@@ -77,6 +127,24 @@ const STANDARD_FACTORS: Record<UnitSystem, Record<string, Fraction>> = {
         "lb": new Fraction(453592, 1000),
     },
 };
+
+/**
+ * The mL factor for a cup/tbsp/tsp in a standard: the single global set when
+ * enabled, otherwise that standard's fixed preset.
+ */
+function cupSpoonFactor(standard: UnitSystem, canonical: string): Fraction | null {
+    const sizes = unitConfig.useSingleCupSet
+        ? { cupMl: unitConfig.cupMl, tbspMl: unitConfig.tbspMl, tspMl: unitConfig.tspMl }
+        : CUP_SPOON_PRESETS[standard];
+    if (canonical === "cups") return new Fraction(sizes.cupMl);
+    if (canonical === "tbsp") return new Fraction(sizes.tbspMl);
+    if (canonical === "tsp") return new Fraction(sizes.tspMl);
+    return null;
+}
+
+function factorFor(standard: UnitSystem, canonical: string): Fraction | undefined {
+    return cupSpoonFactor(standard, canonical) ?? STANDARD_FACTORS[standard][canonical];
+}
 
 function getUnitFormat(canonical: string): QtyFormatType {
     return /^(cups|tbsp|tsp|stick)$/.test(canonical) ? QtyFormatType.FRACTION : QtyFormatType.DECIMAL;
@@ -107,69 +175,97 @@ export function parseUnitKey(key: string): DisplayUnit | null {
     if (idx <= 0) return null;
     const unit = key.slice(0, idx);
     const standard = key.slice(idx + 1);
-    if (standard !== UnitSystem.METRIC && standard !== UnitSystem.IMPERIAL) return null;
+    if (standard !== UnitSystem.METRIC && standard !== UnitSystem.IMPERIAL && standard !== UnitSystem.IMPERIAL_US) return null;
     if (unitDimension(unit) === null) return null;
     return { unit, standard };
 }
 
 /**
- * The flat, combined cycle of units (spanning both standards) that clicking an
- * ingredient's unit button advances through. Imperial units are labelled
- * "(US Imperial)" at render time; metric units (including metric cups/spoons)
- * are unlabelled.
+ * The cycle of units that clicking an ingredient's unit button advances through.
+ * cups/tbsp/tsp (the single, universal set) always lead the cycle; then each
+ * enabled system contributes its own units — metric adds mL/L/g/kg, imperial
+ * adds UK fl oz/oz/lb, and imperial US adds US fl oz/oz/lb. Units are tagged with
+ * the standard that defines their factors.
  */
-export function getAlternates(dimension: "volume" | "mass"): DisplayUnit[] {
+export function getAlternates(dimension: "volume" | "mass", displayStandard: UnitSystem = UnitSystem.METRIC): DisplayUnit[] {
+    const systems = unitConfig.enabledSystems;
     if (dimension === "volume") {
-        return [
-            { unit: "mL", standard: UnitSystem.METRIC },
-            { unit: "L", standard: UnitSystem.METRIC },
-            { unit: "cups", standard: UnitSystem.METRIC },
-            { unit: "tbsp", standard: UnitSystem.METRIC },
-            { unit: "tsp", standard: UnitSystem.METRIC },
-            { unit: "fl oz", standard: UnitSystem.IMPERIAL },
-            { unit: "cups", standard: UnitSystem.IMPERIAL },
-            { unit: "tbsp", standard: UnitSystem.IMPERIAL },
-            { unit: "tsp", standard: UnitSystem.IMPERIAL },
+        const alternates: DisplayUnit[] = [
+            { unit: "cups", standard: displayStandard },
+            { unit: "tbsp", standard: displayStandard },
+            { unit: "tsp", standard: displayStandard },
         ];
+        if (systems.includes(UnitSystem.METRIC)) {
+            alternates.push({ unit: "mL", standard: UnitSystem.METRIC });
+            alternates.push({ unit: "L", standard: UnitSystem.METRIC });
+        }
+        if (systems.includes(UnitSystem.IMPERIAL)) {
+            alternates.push({ unit: "fl oz", standard: UnitSystem.IMPERIAL });
+        }
+        if (systems.includes(UnitSystem.IMPERIAL_US)) {
+            alternates.push({ unit: "fl oz", standard: UnitSystem.IMPERIAL_US });
+        }
+        return alternates;
     }
-    return [
-        { unit: "g", standard: UnitSystem.METRIC },
-        { unit: "kg", standard: UnitSystem.METRIC },
-        { unit: "oz", standard: UnitSystem.IMPERIAL },
-        { unit: "lb", standard: UnitSystem.IMPERIAL },
-    ];
+    const alternates: DisplayUnit[] = [];
+    if (systems.includes(UnitSystem.METRIC)) {
+        alternates.push({ unit: "g", standard: UnitSystem.METRIC });
+        alternates.push({ unit: "kg", standard: UnitSystem.METRIC });
+    }
+    if (systems.includes(UnitSystem.IMPERIAL)) {
+        alternates.push({ unit: "oz", standard: UnitSystem.IMPERIAL });
+        alternates.push({ unit: "lb", standard: UnitSystem.IMPERIAL });
+    }
+    if (systems.includes(UnitSystem.IMPERIAL_US)) {
+        alternates.push({ unit: "oz", standard: UnitSystem.IMPERIAL_US });
+        alternates.push({ unit: "lb", standard: UnitSystem.IMPERIAL_US });
+    }
+    return alternates;
+}
+
+/** The first standard that may be used for display, per the enabled systems. */
+export function firstEnabledSystem(): UnitSystem {
+    return unitConfig.enabledSystems[0] ?? UnitSystem.METRIC;
 }
 
 /**
  * The unit an ingredient should display as by default, given its original unit
- * and the measurement standard currently in use. The original unit is kept when
- * it is a native unit of that standard; otherwise a sensible default target is
- * chosen (mL→cups, L→cups, g→oz, kg→lb for imperial; fl oz/stick→mL, oz/lb→g for
- * metric).
+ * and the measurement standard currently in use. The standard is resolved to an
+ * enabled system first. The original unit is kept when it is a native unit of
+ * that standard; otherwise a sensible default target is chosen (mL→cups, L→cups,
+ * g→oz, kg→lb for imperial/US; fl oz/stick→mL, oz/lb→g for metric).
  */
 export function getDefaultDisplay(unit: string, standard: UnitSystem): DisplayUnit {
     const canonical = canonicalUnit(unit);
     const dim = unitDimension(canonical);
     if (dim === null) return { unit: canonical, standard };
-    if (isNativeUnit(canonical, standard)) return { unit: canonical, standard };
+    const target = unitConfig.enabledSystems.includes(standard) ? standard : firstEnabledSystem();
+    if (isNativeUnit(canonical, target)) return { unit: canonical, standard: target };
     if (dim === "volume") {
-        return { unit: standard === UnitSystem.METRIC ? "mL" : "cups", standard };
+        return { unit: target === UnitSystem.METRIC ? "mL" : "cups", standard: target };
     }
-    return { unit: standard === UnitSystem.METRIC ? "g" : (canonical === "kg" ? "lb" : "oz"), standard };
+    return { unit: target === UnitSystem.METRIC ? "g" : (canonical === "kg" ? "lb" : "oz"), standard: target };
 }
 
-/** Human-readable label for a display unit (imperial units are disambiguated). */
+/**
+ * Human-readable label for a display unit. cups/tbsp/tsp are the universal set
+ * and need no qualifier; imperial-family units carry a "Imperial"/"US" suffix so
+ * the UK and US entries in the rotation can be told apart.
+ */
 export function displayLabel(d: DisplayUnit): string {
-    return d.standard === UnitSystem.IMPERIAL ? `${d.unit} (US Imperial)` : d.unit;
+    if (["cups", "tbsp", "tsp"].includes(d.unit)) return d.unit;
+    if (d.standard === UnitSystem.IMPERIAL) return `${d.unit} (Imperial)`;
+    if (d.standard === UnitSystem.IMPERIAL_US) return `${d.unit} (US)`;
+    return d.unit;
 }
 
 export function getUnitSystem(unit: string): UnitSystem | null {
     const canonical = canonicalUnit(unit);
     const dim = unitDimension(canonical);
     if (dim === null) return null;
-    return canonical === "mL" || canonical === "L" || canonical === "g" || canonical === "kg"
-        ? UnitSystem.METRIC
-        : UnitSystem.IMPERIAL;
+    if (canonical === "mL" || canonical === "L" || canonical === "g" || canonical === "kg") return UnitSystem.METRIC;
+    if (canonical === "cups" || canonical === "tbsp" || canonical === "tsp" || canonical === "fl oz") return null;
+    return UnitSystem.IMPERIAL;
 }
 
 /**
@@ -189,8 +285,8 @@ export function convertUnitTo(
     if (from === to && fromStandard === toStandard) return null;
     const dim = unitDimension(from);
     if (dim === null || dim !== unitDimension(to)) return null;
-    const fromFactor = STANDARD_FACTORS[fromStandard][from];
-    const toFactor = STANDARD_FACTORS[toStandard][to];
+    const fromFactor = factorFor(fromStandard, from);
+    const toFactor = factorFor(toStandard, to);
     if (fromFactor === undefined || toFactor === undefined) return null;
     return { value: value.mul(fromFactor).div(toFactor), format: getUnitFormat(to) };
 }

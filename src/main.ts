@@ -1,5 +1,5 @@
-import { App, Plugin, PluginSettingTab, Setting, WorkspaceLeaf, addIcon, TFile, FileView } from 'obsidian';
-import { DEFAULT_UNIT, UnitSystem } from './quantities';
+import { App, Plugin, PluginSettingTab, Setting, TextComponent, WorkspaceLeaf, addIcon, TFile, FileView } from 'obsidian';
+import { DEFAULT_UNIT, UnitSystem, setUnitConfig, CUP_SPOON_PRESETS } from './quantities';
 
 import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
 import store from './store';
@@ -15,8 +15,15 @@ interface RecipeViewPluginSettings {
 	showBulletsTwoColumn: boolean;
 	hiddenTags: Array<string>;
 	unitSystem: UnitSystem;
+	enabledSystems: Array<UnitSystem>;
+	useSingleCupSet: boolean;
+	cupMl: number;
+	tbspMl: number;
+	tspMl: number;
 	tag: string;
 }
+
+const ALL_SYSTEMS = [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US];
 
 export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	sideColumnRegex: 'Ingredients|Nutrition',
@@ -28,6 +35,11 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	showBulletsTwoColumn: false,
 	hiddenTags: [],
 	unitSystem: UnitSystem.METRIC,
+	enabledSystems: [...ALL_SYSTEMS],
+	useSingleCupSet: true,
+	cupMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].cupMl,
+	tbspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tbspMl,
+	tspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tspMl,
 	tag: '',
 }
 
@@ -38,6 +50,7 @@ export default class RecipeViewPlugin extends Plugin {
 
 	async onload() {
 		await this.loadSettings();
+		this.applyUnitConfig();
 
 		this.registerView(VIEW_TYPE_RECIPE, (leaf) => new RecipeView(leaf, this));
 
@@ -131,6 +144,20 @@ export default class RecipeViewPlugin extends Plugin {
 
 	async loadSettings() {
 		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		// Guarantee at least one valid enabled system for the conversion engine.
+		const valid = this.settings.enabledSystems?.filter((s) => ALL_SYSTEMS.includes(s));
+		this.settings.enabledSystems = valid && valid.length > 0 ? valid : [UnitSystem.METRIC];
+	}
+
+	/** Push the current unit settings into the conversion engine. */
+	applyUnitConfig() {
+		setUnitConfig({
+			cupMl: this.settings.cupMl,
+			tbspMl: this.settings.tbspMl,
+			tspMl: this.settings.tspMl,
+			useSingleCupSet: this.settings.useSingleCupSet,
+			enabledSystems: this.settings.enabledSystems,
+		});
 	}
 
 	async saveSettings() {
@@ -140,10 +167,31 @@ export default class RecipeViewPlugin extends Plugin {
 
 class RecipeViewSettingsTab extends PluginSettingTab {
 	plugin: RecipeViewPlugin;
+	private cupInput: TextComponent | null = null;
+	private tbspInput: TextComponent | null = null;
+	private tspInput: TextComponent | null = null;
 
 	constructor(app: App, plugin: RecipeViewPlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
+	}
+
+	systemLabel(system: UnitSystem): string {
+		if (system === UnitSystem.METRIC) return 'Metric';
+		if (system === UnitSystem.IMPERIAL) return 'Imperial';
+		return 'US';
+	}
+
+	async applyPreset(system: UnitSystem) {
+		const preset = CUP_SPOON_PRESETS[system];
+		this.plugin.settings!.cupMl = preset.cupMl;
+		this.plugin.settings!.tbspMl = preset.tbspMl;
+		this.plugin.settings!.tspMl = preset.tspMl;
+		this.cupInput?.setValue(String(preset.cupMl));
+		this.tbspInput?.setValue(String(preset.tbspMl));
+		this.tspInput?.setValue(String(preset.tspMl));
+		await this.plugin.saveSettings();
+		this.plugin.applyUnitConfig();
 	}
 
 	display(): void {
@@ -183,11 +231,108 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 			.addDropdown(dropdown => dropdown
 				.addOption(UnitSystem.METRIC, 'Metric')
 				.addOption(UnitSystem.IMPERIAL, 'Imperial')
+				.addOption(UnitSystem.IMPERIAL_US, 'US')
 				.setValue(this.plugin.settings!.unitSystem)
 				.onChange(async (value) => {
 					this.plugin.settings!.unitSystem = value as UnitSystem;
 					await this.plugin.saveSettings();
 				}));
+
+		new Setting(containerEl)
+			.setName('Unit options')
+			.setHeading()
+
+		new Setting(containerEl)
+			.setName('Enabled unit systems')
+			.setDesc('Choose which unit systems are available in recipe cards and while clicking ingredient units. cups/tbsp/tsp are always shown. At least one system must stay enabled.')
+		for (const system of ALL_SYSTEMS) {
+			new Setting(containerEl)
+				.setName(this.systemLabel(system))
+				.addToggle(toggle => toggle
+					.setValue(this.plugin.settings!.enabledSystems.includes(system))
+					.onChange(async (value) => {
+						const current = this.plugin.settings!.enabledSystems;
+						if (value && !current.includes(system)) {
+							this.plugin.settings!.enabledSystems = [...current, system];
+						} else if (!value && current.length > 1) {
+							this.plugin.settings!.enabledSystems = current.filter((s) => s !== system);
+						} else {
+							toggle.setValue(true);
+							return;
+						}
+						await this.plugin.saveSettings();
+						this.plugin.applyUnitConfig();
+					}));
+		}
+
+		new Setting(containerEl)
+			.setName('Single cup system')
+			.setDesc('Use one global set of cup/tbsp/tsp sizes for all unit systems. When off, each system uses its fixed standard sizes (Metric 250/15/5, Imperial 284.13/17.76/5.92, US 236.59/14.79/4.93 mL).')
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings!.useSingleCupSet)
+				.onChange(async (value) => {
+					this.plugin.settings!.useSingleCupSet = value;
+					await this.plugin.saveSettings();
+					this.plugin.applyUnitConfig();
+					this.cupInput?.setDisabled(!value);
+					this.tbspInput?.setDisabled(!value);
+					this.tspInput?.setDisabled(!value);
+				}));
+
+		new Setting(containerEl)
+			.setName('Cup size (mL)')
+			.setDesc('The volume of one cup in the single-cup system.')
+			.addText(text => {
+				text.setValue(String(this.plugin.settings!.cupMl))
+					.setDisabled(!this.plugin.settings!.useSingleCupSet)
+					.onChange(async (value) => {
+						const parsed = parseFloat(value);
+						if (isNaN(parsed) || parsed <= 0) return;
+						this.plugin.settings!.cupMl = parsed;
+						await this.plugin.saveSettings();
+						this.plugin.applyUnitConfig();
+					});
+				this.cupInput = text;
+			});
+
+		new Setting(containerEl)
+			.setName('Tablespoon size (mL)')
+			.setDesc('The volume of one tablespoon in the single-cup system.')
+			.addText(text => {
+				text.setValue(String(this.plugin.settings!.tbspMl))
+					.setDisabled(!this.plugin.settings!.useSingleCupSet)
+					.onChange(async (value) => {
+						const parsed = parseFloat(value);
+						if (isNaN(parsed) || parsed <= 0) return;
+						this.plugin.settings!.tbspMl = parsed;
+						await this.plugin.saveSettings();
+						this.plugin.applyUnitConfig();
+					});
+				this.tbspInput = text;
+			});
+
+		new Setting(containerEl)
+			.setName('Teaspoon size (mL)')
+			.setDesc('The volume of one teaspoon in the single-cup system.')
+			.addText(text => {
+				text.setValue(String(this.plugin.settings!.tspMl))
+					.setDisabled(!this.plugin.settings!.useSingleCupSet)
+					.onChange(async (value) => {
+						const parsed = parseFloat(value);
+						if (isNaN(parsed) || parsed <= 0) return;
+						this.plugin.settings!.tspMl = parsed;
+						await this.plugin.saveSettings();
+						this.plugin.applyUnitConfig();
+					});
+				this.tspInput = text;
+			});
+
+		new Setting(containerEl)
+			.setName('Cup size presets')
+			.setDesc('Fill the single-cup sizes with a standard preset.')
+			.addButton(btn => btn.setButtonText('Metric').onClick(() => this.applyPreset(UnitSystem.METRIC)))
+			.addButton(btn => btn.setButtonText('Imperial').onClick(() => this.applyPreset(UnitSystem.IMPERIAL)))
+			.addButton(btn => btn.setButtonText('US').onClick(() => this.applyPreset(UnitSystem.IMPERIAL_US)));
 
 		new Setting(containerEl)
 			.setName('Treat level one heading as filename')

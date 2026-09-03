@@ -7,8 +7,15 @@
 	export let servingType = "Servings";
 	export let scale;
 	export let unitSystem: UnitSystem = UnitSystem.METRIC;
+	export let enabledSystems: UnitSystem[] = [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US];
 	export let onReset: () => void = () => {};
 	export let onResetUnits: () => void = () => {};
+
+	function systemLabel(system: UnitSystem): string {
+		if (system === UnitSystem.METRIC) return 'Metric';
+		if (system === UnitSystem.IMPERIAL) return 'Imperial';
+		return 'US';
+	}
 
 	$: scaleNum = servingsNum / baseServings;
 	$: scale = new Fraction(scaleNum || 1);
@@ -94,14 +101,12 @@
 	<button class="reset-default" on:click={onReset}>Default</button>
 </div>
 <div class="unit-system-bar">
-	<button
-		class:active={unitSystem === UnitSystem.METRIC}
-		on:click={() => setUnitSystem(UnitSystem.METRIC)}
-	>Metric</button>
-	<button
-		class:active={unitSystem === UnitSystem.IMPERIAL}
-		on:click={() => setUnitSystem(UnitSystem.IMPERIAL)}
-	>Imperial</button>
+	{#each enabledSystems as system}
+		<button
+			class:active={unitSystem === system}
+			on:click={() => setUnitSystem(system)}
+		>{systemLabel(system)}</button>
+	{/each}
 	<button class="unit-default" on:click={onResetUnits}>Default</button>
 </div>
 <style>

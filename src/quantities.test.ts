@@ -1,6 +1,16 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, beforeEach, test } from '@jest/globals';
 import Fraction from "fraction.js";
-import { reUnicodeFractions, matchQuantities, QtyFormatType, formatQuantity, DEFAULT_UNIT, getUnitSystem, convertUnit, convertUnitTo, getAlternates, getDefaultDisplay, displayKey, displayLabel, UnitSystem, bakeScaledQuantities, normToRawMap } from './quantities'
+import { reUnicodeFractions, matchQuantities, QtyFormatType, formatQuantity, DEFAULT_UNIT, getUnitSystem, convertUnit, convertUnitTo, getAlternates, getDefaultDisplay, displayKey, displayLabel, UnitSystem, bakeScaledQuantities, normToRawMap, setUnitConfig, CUP_SPOON_PRESETS } from './quantities'
+
+beforeEach(() => {
+    setUnitConfig({
+        cupMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].cupMl,
+        tbspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tbspMl,
+        tspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tspMl,
+        useSingleCupSet: true,
+        enabledSystems: [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US],
+    });
+});
 
 describe('re-unicoding fractions', () => {
     test('converts a lone fraction', () => {
@@ -336,24 +346,26 @@ describe('formatting scaled quantities', () => {
             "0.063"
         );
     });
-    test('355 ml renders as 1 1/4 cups', () => {
+    test('355 ml renders as 1.42 cups in the single-cup system', () => {
         const converted = convertUnit(new Fraction(355), "mL", UnitSystem.IMPERIAL);
         expect(converted).not.toBeNull();
-        expect(formatQuantity(converted!.value, converted!.format, new Fraction(1), false)).toBe("1 1/4");
+        expect(formatQuantity(converted!.value, converted!.format, new Fraction(1), false)).toBe("1.42");
     });
 });
 
 describe('detecting unit systems', () => {
-    test('imperial volume units', () => {
-        expect(getUnitSystem("cup")).toBe(UnitSystem.IMPERIAL);
-        expect(getUnitSystem("cups")).toBe(UnitSystem.IMPERIAL);
-        expect(getUnitSystem("tbsp")).toBe(UnitSystem.IMPERIAL);
-        expect(getUnitSystem("tablespoon")).toBe(UnitSystem.IMPERIAL);
-        expect(getUnitSystem("tablespoons")).toBe(UnitSystem.IMPERIAL);
-        expect(getUnitSystem("tsp")).toBe(UnitSystem.IMPERIAL);
-        expect(getUnitSystem("teaspoon")).toBe(UnitSystem.IMPERIAL);
-        expect(getUnitSystem("teaspoons")).toBe(UnitSystem.IMPERIAL);
-        expect(getUnitSystem("fl oz")).toBe(UnitSystem.IMPERIAL);
+    test('universal and shared units return null', () => {
+        expect(getUnitSystem("cup")).toBeNull();
+        expect(getUnitSystem("cups")).toBeNull();
+        expect(getUnitSystem("tbsp")).toBeNull();
+        expect(getUnitSystem("tablespoon")).toBeNull();
+        expect(getUnitSystem("tablespoons")).toBeNull();
+        expect(getUnitSystem("tsp")).toBeNull();
+        expect(getUnitSystem("teaspoon")).toBeNull();
+        expect(getUnitSystem("teaspoons")).toBeNull();
+        expect(getUnitSystem("fl oz")).toBeNull();
+    });
+    test('stick is imperial', () => {
         expect(getUnitSystem("stick")).toBe(UnitSystem.IMPERIAL);
         expect(getUnitSystem("sticks")).toBe(UnitSystem.IMPERIAL);
     });
@@ -400,10 +412,10 @@ describe('converting units', () => {
         expect(result).not.toBeNull();
         expect(result!.value.valueOf()).toBeCloseTo(250, 0);
     });
-    test('imperial cup to mL', () => {
+    test('imperial cup to mL uses the single global cup size', () => {
         const result = convertUnitTo(new Fraction(1), "cups", UnitSystem.IMPERIAL, "mL", UnitSystem.IMPERIAL);
         expect(result).not.toBeNull();
-        expect(result!.value.valueOf()).toBeCloseTo(284.13, 1);
+        expect(result!.value.valueOf()).toBeCloseTo(250, 0);
     });
     test('metric tbsp to mL', () => {
         const result = convertUnitTo(new Fraction(1), "tbsp", UnitSystem.METRIC, "mL", UnitSystem.METRIC);
@@ -415,10 +427,10 @@ describe('converting units', () => {
         expect(result).not.toBeNull();
         expect(result!.value.valueOf()).toBeCloseTo(5, 0);
     });
-    test('metric cup to imperial cups', () => {
+    test('metric cup to imperial cups is 1:1 with the single cup set', () => {
         const result = convertUnitTo(new Fraction(1), "cups", UnitSystem.METRIC, "cups", UnitSystem.IMPERIAL);
         expect(result).not.toBeNull();
-        expect(result!.value.valueOf()).toBeCloseTo(0.8799, 1);
+        expect(result!.value.valueOf()).toBeCloseTo(1, 1);
     });
     test('fl oz to mL', () => {
         const result = convertUnit(new Fraction(1), "fl oz", UnitSystem.METRIC);
@@ -448,20 +460,20 @@ describe('converting units', () => {
         const result = convertUnit(new Fraction(355), "mL", UnitSystem.IMPERIAL);
         expect(result).not.toBeNull();
         expect(result!.unit).toBe("cups");
-        expect(result!.value.valueOf()).toBeCloseTo(1.2494, 1);
+        expect(result!.value.valueOf()).toBeCloseTo(1.42, 1);
     });
-    test('mL to fl oz when preferred', () => {
+    test('mL to fl oz when preferred uses the imperial fl oz', () => {
         const result = convertUnit(new Fraction(100), "mL", UnitSystem.IMPERIAL, "fl oz");
         expect(result).not.toBeNull();
         expect(result!.unit).toBe("fl oz");
-        expect(result!.value.valueOf()).toBeCloseTo(3.3814, 1);
+        expect(result!.value.valueOf()).toBeCloseTo(3.52, 1);
     });
     test('L to cups', () => {
         const result = convertUnit(new Fraction(1), "L", UnitSystem.IMPERIAL);
         expect(result).not.toBeNull();
         expect(result!.unit).toBe("cups");
         expect(result!.format).toBe(QtyFormatType.FRACTION);
-        expect(result!.value.valueOf()).toBeCloseTo(3.5194, 1);
+        expect(result!.value.valueOf()).toBeCloseTo(4, 1);
     });
     test('g to oz', () => {
         const result = convertUnit(new Fraction(100), "g", UnitSystem.IMPERIAL);
@@ -489,25 +501,56 @@ describe('converting units', () => {
 });
 
 describe('unit cycles and defaults', () => {
-    test('combined volume cycle spans metric then imperial', () => {
-        expect(getAlternates("volume").map(displayKey)).toEqual([
-            "mL:metric",
-            "L:metric",
+    test('volume cycle starts with cups/tbsp/tsp then metric then imperial systems', () => {
+        expect(getAlternates("volume", UnitSystem.METRIC).map(displayKey)).toEqual([
             "cups:metric",
             "tbsp:metric",
             "tsp:metric",
+            "mL:metric",
+            "L:metric",
             "fl oz:imperial",
+            "fl oz:imperial_us",
+        ]);
+    });
+    test('volume cycle tags cups/spoons with the display standard', () => {
+        expect(getAlternates("volume", UnitSystem.IMPERIAL).map(displayKey)).toEqual([
             "cups:imperial",
             "tbsp:imperial",
             "tsp:imperial",
+            "mL:metric",
+            "L:metric",
+            "fl oz:imperial",
+            "fl oz:imperial_us",
         ]);
     });
-    test('combined mass cycle spans metric then imperial', () => {
+    test('mass cycle spans metric then imperial systems', () => {
         expect(getAlternates("mass").map(displayKey)).toEqual([
             "g:metric",
             "kg:metric",
             "oz:imperial",
             "lb:imperial",
+            "oz:imperial_us",
+            "lb:imperial_us",
+        ]);
+    });
+    test('volume cycle keeps cups/tbsp/tsp and filters systems', () => {
+        setUnitConfig({
+            cupMl: 250,
+            tbspMl: 15,
+            tspMl: 5,
+            useSingleCupSet: true,
+            enabledSystems: [UnitSystem.METRIC],
+        });
+        expect(getAlternates("volume", UnitSystem.METRIC).map(displayKey)).toEqual([
+            "cups:metric",
+            "tbsp:metric",
+            "tsp:metric",
+            "mL:metric",
+            "L:metric",
+        ]);
+        expect(getAlternates("mass").map(displayKey)).toEqual([
+            "g:metric",
+            "kg:metric",
         ]);
     });
     test('default display for mL in imperial is cups', () => {
@@ -523,9 +566,23 @@ describe('unit cycles and defaults', () => {
     test('default display for kg in imperial is lb', () => {
         expect(getDefaultDisplay("kg", UnitSystem.IMPERIAL)).toEqual({ unit: "lb", standard: UnitSystem.IMPERIAL });
     });
-    test('imperial units are labelled (US Imperial)', () => {
-        expect(displayLabel({ unit: "cups", standard: UnitSystem.IMPERIAL })).toBe("cups (US Imperial)");
+    test('default display falls back to an enabled system', () => {
+        setUnitConfig({
+            cupMl: 250,
+            tbspMl: 15,
+            tspMl: 5,
+            useSingleCupSet: true,
+            enabledSystems: [UnitSystem.IMPERIAL],
+        });
+        expect(getDefaultDisplay("mL", UnitSystem.METRIC)).toEqual({ unit: "cups", standard: UnitSystem.IMPERIAL });
+    });
+    test('cups/tbsp/tsp are unlabelled and imperial-family units carry a suffix', () => {
+        expect(displayLabel({ unit: "cups", standard: UnitSystem.IMPERIAL })).toBe("cups");
+        expect(displayLabel({ unit: "tbsp", standard: UnitSystem.IMPERIAL_US })).toBe("tbsp");
         expect(displayLabel({ unit: "mL", standard: UnitSystem.METRIC })).toBe("mL");
+        expect(displayLabel({ unit: "fl oz", standard: UnitSystem.IMPERIAL })).toBe("fl oz (Imperial)");
+        expect(displayLabel({ unit: "fl oz", standard: UnitSystem.IMPERIAL_US })).toBe("fl oz (US)");
+        expect(displayLabel({ unit: "oz", standard: UnitSystem.IMPERIAL_US })).toBe("oz (US)");
     });
 });
 
@@ -616,7 +673,7 @@ describe('baking scaled quantities into markdown', () => {
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(1), false, UnitSystem.METRIC, quantities);
         expect(result.text).toBe("3 1/2 oz sugar");
     });
-    test('bakes to the displayed imperial cups using the recipe standard', () => {
+    test('bakes to the displayed imperial cups using the single-cup set', () => {
         const raw = "355 ml water";
         const quantities = [{
             value: new Fraction(355),
@@ -626,7 +683,7 @@ describe('baking scaled quantities into markdown', () => {
             matchText: "355 ml",
         }];
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(1), false, UnitSystem.IMPERIAL, quantities, UnitSystem.METRIC);
-        expect(result.text).toBe("1 1/4 cups water");
+        expect(result.text).toBe("1.42 cups water");
     });
     test('interprets note cups per the recipe standard when baking', () => {
         const raw = "1 cup milk";
@@ -640,7 +697,7 @@ describe('baking scaled quantities into markdown', () => {
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(1), false, UnitSystem.IMPERIAL, quantities, UnitSystem.IMPERIAL);
         expect(result.text).toBe("1 cup milk");
     });
-    test('converts a metric-recipe cup to imperial cups when baking in imperial', () => {
+    test('metric-recipe cup stays 1 cup when baking in imperial (single cup set)', () => {
         const raw = "1 cup milk";
         const quantities = [{
             value: new Fraction(1),
@@ -650,7 +707,7 @@ describe('baking scaled quantities into markdown', () => {
             matchText: "1 cup",
         }];
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(1), false, UnitSystem.IMPERIAL, quantities, UnitSystem.METRIC);
-        expect(result.text).toBe("7/8 cups milk");
+        expect(result.text).toBe("1 cups milk");
     });
     test('leaves text unchanged when no quantities were parsed', () => {
         const raw = "100 g sugar";
@@ -735,5 +792,62 @@ describe('baking scaled quantities into markdown', () => {
         }];
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(1), false, UnitSystem.METRIC, quantities);
         expect(result.text).toBe("2 eggs");
+    });
+});
+
+describe('per-unit cup sizes', () => {
+    test('disables the single cup set: each system uses its fixed preset', () => {
+        setUnitConfig({
+            cupMl: 250,
+            tbspMl: 15,
+            tspMl: 5,
+            useSingleCupSet: false,
+            enabledSystems: [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US],
+        });
+        const metric = convertUnitTo(new Fraction(1), "cups", UnitSystem.METRIC, "mL", UnitSystem.METRIC)!;
+        expect(metric.value.valueOf()).toBeCloseTo(CUP_SPOON_PRESETS[UnitSystem.METRIC].cupMl, 1);
+        const imperial = convertUnitTo(new Fraction(1), "cups", UnitSystem.IMPERIAL, "mL", UnitSystem.IMPERIAL)!;
+        expect(imperial.value.valueOf()).toBeCloseTo(CUP_SPOON_PRESETS[UnitSystem.IMPERIAL].cupMl, 1);
+        const us = convertUnitTo(new Fraction(1), "cups", UnitSystem.IMPERIAL_US, "mL", UnitSystem.IMPERIAL_US)!;
+        expect(us.value.valueOf()).toBeCloseTo(CUP_SPOON_PRESETS[UnitSystem.IMPERIAL_US].cupMl, 1);
+    });
+    test('per-unit imperial spoons differ from metric spoons', () => {
+        setUnitConfig({
+            cupMl: 250,
+            tbspMl: 15,
+            tspMl: 5,
+            useSingleCupSet: false,
+            enabledSystems: [UnitSystem.METRIC, UnitSystem.IMPERIAL],
+        });
+        const tbsp = convertUnitTo(new Fraction(1), "tbsp", UnitSystem.IMPERIAL, "mL", UnitSystem.IMPERIAL)!;
+        expect(tbsp.value.valueOf()).toBeCloseTo(17.76, 1);
+        const tsp = convertUnitTo(new Fraction(1), "tsp", UnitSystem.IMPERIAL, "mL", UnitSystem.IMPERIAL)!;
+        expect(tsp.value.valueOf()).toBeCloseTo(5.92, 1);
+    });
+    test('imperial fl oz is the UK value and imperial US is the US value', () => {
+        setUnitConfig({
+            cupMl: 250,
+            tbspMl: 15,
+            tspMl: 5,
+            useSingleCupSet: true,
+            enabledSystems: [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US],
+        });
+        const uk = convertUnitTo(new Fraction(1), "fl oz", UnitSystem.IMPERIAL, "mL", UnitSystem.IMPERIAL)!;
+        expect(uk.value.valueOf()).toBeCloseTo(28.41, 1);
+        const us = convertUnitTo(new Fraction(1), "fl oz", UnitSystem.IMPERIAL_US, "mL", UnitSystem.IMPERIAL_US)!;
+        expect(us.value.valueOf()).toBeCloseTo(29.574, 1);
+    });
+    test('single-cup mode uses the configured cup size for every system', () => {
+        setUnitConfig({
+            cupMl: 300,
+            tbspMl: 20,
+            tspMl: 6,
+            useSingleCupSet: true,
+            enabledSystems: [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US],
+        });
+        for (const system of [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US]) {
+            const cup = convertUnitTo(new Fraction(1), "cups", system, "mL", system)!;
+            expect(cup.value.valueOf()).toBeCloseTo(300, 0);
+        }
     });
 });

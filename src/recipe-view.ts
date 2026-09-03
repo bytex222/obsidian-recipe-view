@@ -86,13 +86,22 @@ export class RecipeView extends EditableFileView {
         const servingType = typeof frontmatter?.servingType === 'string' ? frontmatter.servingType : 'Servings';
 
         // The recipe's unit standard: frontmatter `units:` is authoritative,
-        // falling back to the global setting.
+        // falling back to the global setting. The standard is then resolved to
+        // one of the enabled systems (falling back to the first enabled one).
         const unitsProperty = typeof frontmatter?.units === 'string' ? frontmatter.units.toLowerCase() : '';
-        const recipeStandard = unitsProperty === 'imperial'
-            ? UnitSystem.IMPERIAL
-            : unitsProperty === 'metric'
-                ? UnitSystem.METRIC
-                : this.plugin.settings.unitSystem;
+        let recipeStandard: UnitSystem;
+        if (unitsProperty === 'imperial') {
+            recipeStandard = UnitSystem.IMPERIAL;
+        } else if (unitsProperty === 'metric') {
+            recipeStandard = UnitSystem.METRIC;
+        } else if (['imperial us', 'imperial_us', 'us imperial', 'imperialus', 'us'].includes(unitsProperty)) {
+            recipeStandard = UnitSystem.IMPERIAL_US;
+        } else {
+            recipeStandard = this.plugin.settings.unitSystem;
+        }
+        if (!this.plugin.settings.enabledSystems.includes(recipeStandard)) {
+            recipeStandard = this.plugin.settings.enabledSystems[0] ?? UnitSystem.METRIC;
+        }
         store.unitSystem.set(recipeStandard);
         store.ingredientOverrides.set({});
 

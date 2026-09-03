@@ -32,7 +32,7 @@
 	});
 
 	$: dim = unit ? unitDimension(canonicalUnit(unit)) : null;
-	$: cycle = dim ? getAlternates(dim) : [];
+	$: cycle = dim ? getAlternates(dim, displayStandard) : [];
 	$: defaultDisplay = unit ? getDefaultDisplay(unit, displayStandard) : null;
 	$: defaultKey = defaultDisplay ? displayKey(defaultDisplay) : null;
 	$: displayKey_ =

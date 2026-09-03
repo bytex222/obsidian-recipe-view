@@ -276,6 +276,7 @@
 				bind:unitSystem={unitSystemForRecipe}
 				{baseServings}
 				{servingType}
+				enabledSystems={plugin.settings.enabledSystems}
 				onReset={resetToDefault}
 				onResetUnits={resetUnitsToDefault}
 			/>
@@ -303,6 +304,7 @@
 				bind:unitSystem={unitSystemForRecipe}
 				{baseServings}
 				{servingType}
+				enabledSystems={plugin.settings.enabledSystems}
 				onReset={resetToDefault}
 				onResetUnits={resetUnitsToDefault}
 			/>
@@ -327,6 +329,7 @@
 				bind:unitSystem={unitSystemForRecipe}
 				{baseServings}
 				{servingType}
+				enabledSystems={plugin.settings.enabledSystems}
 				onReset={resetToDefault}
 				onResetUnits={resetUnitsToDefault}
 			/>
