@@ -85,24 +85,20 @@ export class RecipeView extends EditableFileView {
         const baseServings = typeof frontmatter?.servings === 'number' && frontmatter.servings > 0 ? frontmatter.servings : 1;
         const servingType = typeof frontmatter?.servingType === 'string' ? frontmatter.servingType : 'Servings';
 
-        // Load saved state for overrides
-        const savedState = this.plugin.getRecipeState(this.file!.path);
-        const overrides = savedState?.ingredientOverrides ?? {};
-        store.ingredientOverrides.set(overrides);
-
         // The recipe's unit standard: frontmatter `units:` is authoritative,
-        // falling back to the saved per-recipe default then the global setting.
+        // falling back to the global setting.
         const unitsProperty = typeof frontmatter?.units === 'string' ? frontmatter.units.toLowerCase() : '';
         const recipeStandard = unitsProperty === 'imperial'
             ? UnitSystem.IMPERIAL
             : unitsProperty === 'metric'
                 ? UnitSystem.METRIC
-                : (savedState?.defaultUnitSystem ?? this.plugin.settings.unitSystem);
-        store.unitSystem.set(savedState?.unitSystem ?? recipeStandard);
+                : this.plugin.settings.unitSystem;
+        store.unitSystem.set(recipeStandard);
+        store.ingredientOverrides.set({});
 
         const parsedRecipe = parseRecipeMarkdown(
             this.plugin, text, this.file!.path, this,
-            overrides,
+            {},
             (key, unit) => {
                 store.ingredientOverrides.update((current) => {
                     if (unit === null) {

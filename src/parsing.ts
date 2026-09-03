@@ -182,8 +182,6 @@ export function parseRecipeMarkdown(
 
     MarkdownRenderer.render(plugin.app, text, result.renderedMarkdownParent, path, component);
 
-    const savedState = plugin.getRecipeState(path);
-
     const radioName = `selectable-steps-${get(store.counter)}`;
     store.counter.update((n) => n + 1);
 
@@ -332,11 +330,6 @@ export function parseRecipeMarkdown(
             props: { childNodesOf: item, asTag: item.nodeName },
             origIndex: i,
         });
-    }
-
-    // Use saved servings from state if available
-    if (savedState) {
-        result.servings = savedState.servings;
     }
 
     const parseKeyCounter = { n: 0 };

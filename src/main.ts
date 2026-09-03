@@ -5,15 +5,6 @@ import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
 import store from './store';
 import { WHISK_SVG } from './whisk';
 
-export interface RecipeState {
-	servings: number;
-	unitSystem: UnitSystem;
-	defaultUnitSystem: UnitSystem;
-	ingredientOverrides: Record<string, string>;
-	defaultServings: number;
-	defaultIngredientOverrides: Record<string, string>;
-}
-
 interface RecipeViewPluginSettings {
 	sideColumnRegex: string;
 	unitRegex: string;
@@ -25,7 +16,6 @@ interface RecipeViewPluginSettings {
 	hiddenTags: Array<string>;
 	unitSystem: UnitSystem;
 	tag: string;
-	recipeStates: Record<string, RecipeState>;
 }
 
 export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
@@ -39,7 +29,6 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	hiddenTags: [],
 	unitSystem: UnitSystem.METRIC,
 	tag: '',
-	recipeStates: {},
 }
 
 export default class RecipeViewPlugin extends Plugin {
@@ -148,15 +137,6 @@ export default class RecipeViewPlugin extends Plugin {
 
 	async saveSettings() {
 		await this.saveData(this.settings);
-	}
-
-	getRecipeState(path: string): RecipeState | undefined {
-		return this.settings.recipeStates[path];
-	}
-
-	setRecipeState(path: string, state: RecipeState) {
-		this.settings.recipeStates[path] = state;
-		this.saveSettings();
 	}
 }
 

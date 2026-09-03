@@ -17,10 +17,6 @@
 	let plugin: RecipeViewPlugin;
 	store.plugin.subscribe((p) => (plugin = p));
 
-	// Suppresses reactive state persistence while setAsDefault is writing the
-	// baked state explicitly, so an interleaved reactive write can't clobber it.
-	let isSettingDefault = false;
-
 	// Props to be passed in
 	export let parsedRecipe: ParsedRecipe;
 	export let metadata: CachedMetadata | undefined;
@@ -31,15 +27,8 @@
 	export let recipeStandard: UnitSystem;
 	export let rawText: string;
 
-	// Initialize state from saved state or defaults
-	const pluginInstance = get(store.plugin);
-	const savedState = pluginInstance.getRecipeState(file.path);
-	const initialServings = savedState?.servings ?? baseServings;
-	let servingsNum: number = initialServings;
-	let recipeDefaultUnitSystem: UnitSystem = recipeStandard;
-	let unitSystemForRecipe: UnitSystem = savedState?.unitSystem ?? recipeDefaultUnitSystem;
-	let currentDefaultServings: number = savedState?.defaultServings ?? baseServings;
-	let currentDefaultIngredientOverrides: Record<string, string> = savedState?.defaultIngredientOverrides ?? {};
+	let servingsNum: number = baseServings;
+	let unitSystemForRecipe: UnitSystem = recipeStandard;
 
 	// Keep unitSystemForRecipe in sync with the global store
 	store.unitSystem.subscribe((s) => { unitSystemForRecipe = s; });
@@ -48,135 +37,91 @@
 	let qtyScale: Fraction;
 	$: parsedRecipe?.qtyScaleStore.set(qtyScale);
 
-	// Persist state on every change
-	$: if (!isSettingDefault && servingsNum !== undefined) {
-		plugin.setRecipeState(file.path, {
-			servings: servingsNum,
-			unitSystem: unitSystemForRecipe,
-			defaultUnitSystem: recipeDefaultUnitSystem,
-			ingredientOverrides: get(store.ingredientOverrides),
-			defaultServings: currentDefaultServings,
-			defaultIngredientOverrides: currentDefaultIngredientOverrides,
-		});
-	}
-
-	// Persist when ingredient overrides change
-	store.ingredientOverrides.subscribe((overrides) => {
-		if (isSettingDefault) return;
-		plugin.setRecipeState(file.path, {
-			servings: servingsNum,
-			unitSystem: unitSystemForRecipe,
-			defaultUnitSystem: recipeDefaultUnitSystem,
-			ingredientOverrides: overrides,
-			defaultServings: currentDefaultServings,
-			defaultIngredientOverrides: currentDefaultIngredientOverrides,
-		});
-	});
-
 	export async function setAsDefault() {
-		isSettingDefault = true;
+		const currentOverrides = get(store.ingredientOverrides);
+		const currentUnitSystem = get(store.unitSystem);
+		const currentServings = servingsNum;
+		const scale = qtyScale ?? new Fraction(1);
+
+		// Bake the currently displayed units (including manual overrides) and
+		// scaled quantities into the markdown, so the file becomes the new base
+		const quantities = parsedRecipe.quantityEntries.map((entry) => ({
+			value: entry.value,
+			format: entry.format,
+			unit: entry.unit,
+			unitOverride: currentOverrides[entry.key] ?? null,
+			matchText: entry.matchText,
+		}));
+		const baked = bakeScaledQuantities(
+			rawText,
+			plugin.settings.unitRegex,
+			scale,
+			plugin.settings.renderUnicodeFractions,
+			currentUnitSystem,
+			quantities,
+			recipeStandard,
+		);
+		if (baked.text === null) {
+			const reasons = baked.failures
+				.map((f) => `"${f.matchText}" ${f.reason}`)
+				.join("; ");
+			new Notice(`Could not save recipe as default: ${reasons}`);
+			return;
+		}
+
+		// Persist the current servings and unit standard to frontmatter so
+		// the baked note's native units are interpreted correctly on load
+		const result = setFrontmatterUnitStandard(
+			setFrontmatterServings(baked.text, currentServings),
+			currentUnitSystem,
+		);
+
+		// Write the file once
+		if (!plugin.app.vault.getAbstractFileByPath(file.path)) {
+			new Notice("Could not save recipe as default: the note no longer exists.");
+			return;
+		}
 		try {
-			const currentOverrides = get(store.ingredientOverrides);
-			const currentUnitSystem = get(store.unitSystem);
-			const currentServings = servingsNum;
-			const scale = qtyScale ?? new Fraction(1);
+			await plugin.app.vault.modify(file, result);
+		} catch (e) {
+			new Notice(`Could not save recipe as default: ${String(e)}`);
+			return;
+		}
 
-			// Bake the currently displayed units (including manual overrides) and
-			// scaled quantities into the markdown, so the file becomes the new base
-			const quantities = parsedRecipe.quantityEntries.map((entry) => ({
-				value: entry.value,
-				format: entry.format,
-				unit: entry.unit,
-				unitOverride: currentOverrides[entry.key] ?? null,
-				matchText: entry.matchText,
-			}));
-			const baked = bakeScaledQuantities(
-				rawText,
-				plugin.settings.unitRegex,
-				scale,
-				plugin.settings.renderUnicodeFractions,
-				currentUnitSystem,
-				quantities,
-				recipeStandard,
-			);
-			if (baked.text === null) {
-				const reasons = baked.failures
-					.map((f) => `"${f.matchText}" ${f.reason}`)
-					.join("; ");
-				new Notice(`Could not save recipe as default: ${reasons}`);
-				return;
-			}
+		recipeStandard = currentUnitSystem;
+		baseServings = currentServings;
 
-			// Persist the current servings and unit standard to frontmatter so
-			// the baked note's native units are interpreted correctly on load
-			const result = setFrontmatterUnitStandard(
-				setFrontmatterServings(baked.text, currentServings),
-				currentUnitSystem,
-			);
+		// Wait for the metadata cache to pick up the new frontmatter so the
+		// re-render reads the fresh base servings (otherwise the card would
+		// open at scale != 1)
+		await new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, 200);
+			const listener = (changedFile: unknown) => {
+				if ((changedFile as TFile).path === file.path) {
+					clearTimeout(timer);
+					plugin.app.metadataCache.off("changed", listener);
+					resolve();
+				}
+			};
+			plugin.app.metadataCache.on("changed", listener);
+		});
 
-			// Write the file once
-			if (!plugin.app.vault.getAbstractFileByPath(file.path)) {
-				new Notice("Could not save recipe as default: the note no longer exists.");
-				return;
-			}
-			try {
-				await plugin.app.vault.modify(file, result);
-			} catch (e) {
-				new Notice(`Could not save recipe as default: ${String(e)}`);
-				return;
-			}
-
-			// Save the baked state as the new per-recipe default
-			plugin.setRecipeState(file.path, {
-				servings: currentServings,
-				unitSystem: currentUnitSystem,
-				defaultUnitSystem: currentUnitSystem,
-				ingredientOverrides: currentOverrides,
-				defaultServings: currentServings,
-				defaultIngredientOverrides: currentOverrides,
-			});
-
-			recipeDefaultUnitSystem = currentUnitSystem;
-			recipeStandard = currentUnitSystem;
-			currentDefaultServings = currentServings;
-			currentDefaultIngredientOverrides = currentOverrides;
-			baseServings = currentServings;
-
-			// Wait for the metadata cache to pick up the new frontmatter so the
-			// re-render reads the fresh base servings (otherwise the card would
-			// open at scale != 1)
-			await new Promise<void>((resolve) => {
-				const timer = setTimeout(resolve, 200);
-				const listener = (changedFile: unknown) => {
-					if ((changedFile as TFile).path === file.path) {
-						clearTimeout(timer);
-						plugin.app.metadataCache.off("changed", listener);
-						resolve();
-					}
-				};
-				plugin.app.metadataCache.on("changed", listener);
-			});
-
-			// Re-render from the updated file
-			try {
-				await view.renderRecipe();
-			} catch (e) {
-				new Notice(`Recipe saved as default, but the card couldn't be re-rendered: ${String(e)}`);
-			}
-		} finally {
-			isSettingDefault = false;
+		// Re-render from the updated file
+		try {
+			await view.renderRecipe();
+		} catch (e) {
+			new Notice(`Recipe saved as default, but the card couldn't be re-rendered: ${String(e)}`);
 		}
 	}
 
 	function resetToDefault() {
-		const currentState = plugin.getRecipeState(file.path);
-		servingsNum = currentState?.defaultServings ?? baseServings;
+		servingsNum = baseServings;
 		store.unitSystem.set(recipeStandard);
-		store.ingredientOverrides.set(currentState?.defaultIngredientOverrides ?? {});
+		store.ingredientOverrides.set({});
 	}
 
 	function resetUnitsToDefault() {
-		store.unitSystem.set(recipeDefaultUnitSystem);
+		store.unitSystem.set(recipeStandard);
 	}
 
 	// Determining the recipe format
