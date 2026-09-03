@@ -227,7 +227,7 @@ describe('matching multiple quantities in strings', () => {
             ]);
     });
     test('simple range', () => {
-        expect(matchQuantities("1-2 eggs"))
+        expect(matchQuantities("1-2 eggs", defaultUnitRegex))
             .toStrictEqual([
                 {
                     index: 0,
@@ -244,7 +244,7 @@ describe('matching multiple quantities in strings', () => {
             ]);
     });
     test('simple range with whitespace', () => {
-        expect(matchQuantities("1 - 2 eggs"))
+        expect(matchQuantities("1 - 2 eggs", defaultUnitRegex))
             .toStrictEqual([
                 {
                     index: 0,
@@ -261,7 +261,7 @@ describe('matching multiple quantities in strings', () => {
             ]);
     });
     test('simple range with unit', () => {
-        expect(matchQuantities("1-2 tbsp salt"))
+        expect(matchQuantities("1-2 tbsp salt", defaultUnitRegex))
             .toStrictEqual([
                 {
                     index: 0,

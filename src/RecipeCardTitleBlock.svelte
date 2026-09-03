@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { App, ColorComponent, MarkdownRenderer, TFile } from "obsidian";
+	import { MarkdownRenderer, TFile } from "obsidian";
 	import { RecipeView } from "./recipe-view";
-	import { plugin } from "./store";
 	import RecipeViewPlugin from "./main";
 
 	export let thumbnailPath: string | undefined;

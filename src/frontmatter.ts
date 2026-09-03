@@ -48,7 +48,8 @@ function setFrontmatterKey(text: string, key: string, value: string | number): s
         }
     }
     if (!replaced) {
-        lines.splice(1, 0, `${key}: ${value}${/\r$/.test(lines[0]) ? "\r" : ""}`);
+        const crlf = /\r$/.test(lines[1] ?? "");
+        lines.splice(1, 0, `${key}: ${value}${crlf ? "\r" : ""}`);
     }
     return lines.join("\n");
 }

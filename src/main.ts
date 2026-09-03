@@ -1,4 +1,4 @@
-import { App, Plugin, PluginSettingTab, Setting, WorkspaceLeaf, addIcon, TFile } from 'obsidian';
+import { App, Plugin, PluginSettingTab, Setting, WorkspaceLeaf, addIcon, TFile, FileView } from 'obsidian';
 import { DEFAULT_UNIT, UnitSystem } from './quantities';
 
 import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
@@ -71,7 +71,7 @@ export default class RecipeViewPlugin extends Plugin {
 	
 	async handleFileOpen() {
 		const leaf = this.app.workspace.getMostRecentLeaf();
-		const file = leaf?.view.file;
+		const file = leaf?.view instanceof FileView ? leaf.view.file : null;
 		
 		// Skip handling the file change if the view was changed manually
 		if (this.manualViewChange) {
@@ -81,28 +81,26 @@ export default class RecipeViewPlugin extends Plugin {
 		
 		if (file instanceof TFile) {
 			const fileCache = this.app.metadataCache.getFileCache(file);
+			const tags = fileCache?.frontmatter?.tags;
 
-			if (fileCache?.frontmatter && fileCache.frontmatter.tags) {
-				
-				if (fileCache.frontmatter.tags && fileCache.frontmatter.tags.some(tag => tag === this.settings.tag)) {
-					this.setRecipeView(leaf!);
-				}
+			if (Array.isArray(tags) && (tags as string[]).some((tag: string) => tag === this.settings.tag)) {
+				this.setRecipeView(leaf!);
 			}
 		}
 	}
 
 	toggleView(checking: boolean) {
 		const activeLeaf = this.app.workspace.getMostRecentLeaf();
-		
-		// Set the flag to indicate that this is a manual view change
-		this.manualViewChange = true;
 
 		if (activeLeaf?.getViewState().type == "markdown") {
 			if (!checking) {
+				// Set the flag to indicate that this is a manual view change
+				this.manualViewChange = true;
 				this.setRecipeView(activeLeaf!);
 			}
 		} else if (activeLeaf?.getViewState().type == VIEW_TYPE_RECIPE) {
 			if (!checking) {
+				this.manualViewChange = true;
 				this.setMarkdownView(activeLeaf!);
 			}
 		} else {

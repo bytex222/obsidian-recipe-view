@@ -11,11 +11,12 @@
 	import { ParsedRecipe, ParsedRecipeComponent } from "./parsing";
 	import { RecipeView } from "./recipe-view";
 	import { get } from "svelte/store";
+	import { onDestroy } from "svelte";
 	import { UnitSystem, bakeScaledQuantities } from "./quantities";
 	import { setFrontmatterServings, setFrontmatterUnitStandard } from "./frontmatter";
 
 	let plugin: RecipeViewPlugin;
-	store.plugin.subscribe((p) => (plugin = p));
+	const unsubPlugin = store.plugin.subscribe((p) => (plugin = p));
 
 	// Props to be passed in
 	export let parsedRecipe: ParsedRecipe;
@@ -31,7 +32,12 @@
 	let unitSystemForRecipe: UnitSystem = recipeStandard;
 
 	// Keep unitSystemForRecipe in sync with the global store
-	store.unitSystem.subscribe((s) => { unitSystemForRecipe = s; });
+	const unsubUnitSystem = store.unitSystem.subscribe((s) => { unitSystemForRecipe = s; });
+
+	onDestroy(() => {
+		unsubPlugin();
+		unsubUnitSystem();
+	});
 
 	// Recipe scaling
 	let qtyScale: Fraction;

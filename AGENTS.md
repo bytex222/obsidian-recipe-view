@@ -23,7 +23,7 @@ Recommended verification order: `lint -> build -> test`. The `build` script runs
 - `src/recipe-view.ts` — custom Obsidian view registration
 - `src/*.svelte` — UI components (recipe cards, selectors, ingredient lists)
 - `src/store.ts` — Svelte writable store holding plugin reference
-- `src/quantities.test.ts` — only test file; covers quantity matching and formatting
+- `src/quantities.test.ts` and `src/frontmatter.test.ts` — test files covering quantity matching/formatting and frontmatter rewriting
 - `esbuild.config.mjs` — build config; entry `src/main.ts`, output `main.js`
 - `styles.css` — plugin stylesheet (injected by Obsidian)
 
@@ -38,7 +38,7 @@ Recommended verification order: `lint -> build -> test`. The `build` script runs
 ## Testing
 
 - Jest with `ts-jest` preset, node environment.
-- Single test file: `src/quantities.test.ts`. No integration tests, no Obsidian API mocking.
+- Two test files: `src/quantities.test.ts` and `src/frontmatter.test.ts`. No integration tests, no Obsidian API mocking.
 - To run a single test: `npm run test -- --testNamePattern="pattern"`
 
 ## Style notes

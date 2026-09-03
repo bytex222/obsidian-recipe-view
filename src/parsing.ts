@@ -46,7 +46,6 @@ function parseForQty(
     qtyScaleStore: Writable<Fraction>,
     parseKeyCounter: { n: number },
     keyPrefix: string,
-    overrides: Record<string, string>,
     onOverrideChange: (key: string, unit: string | null) => void,
     recipeStandard: UnitSystem,
     quantityEntries: Array<QuantityEntry>,
@@ -90,7 +89,6 @@ function parseForQty(
                     unit: match.unit,
                     qtyScaleStore: qtyScaleStore,
                     qtyKey: qtyKey,
-                    ingredientOverrides: overrides,
                     onOverrideChange: onOverrideChange,
                     recipeStandard: recipeStandard,
                 },
@@ -106,7 +104,7 @@ function parseForQty(
 
     if (n.hasChildNodes()) {
         Array.from(n.childNodes).forEach((c) =>
-            parseForQty(plugin, c, qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries)
+            parseForQty(plugin, c, qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries)
         );
     }
 }
@@ -115,7 +113,6 @@ function injectQuantities(
     plugin: RecipeViewPlugin,
     parsedRecipe: ParsedRecipe,
     parseKeyCounter: { n: number },
-    overrides: Record<string, string>,
     onOverrideChange: (key: string, unit: string | null) => void,
     recipeStandard: UnitSystem,
     quantityEntries: Array<QuantityEntry>,
@@ -129,23 +126,23 @@ function injectQuantities(
         switch (c.type) {
             case RecipeLeaf:
                 Array.from((c.props.childNodesOf as HTMLElement).querySelectorAll("[data-qty-parse]"))
-                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries));
+                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries));
                 break;
 
             case SelectableStepList:
                 if (c.props.kind == "ol") {
                     Array.from((c.props.list as HTMLElement).querySelectorAll("[data-qty-parse]"))
-                        .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries));
+                        .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries));
                 } else {
                     (c.props.list as Array<HTMLElement>).forEach((p) => {
                         Array.from(p.querySelectorAll("[data-qty-parse]"))
-                            .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries));
+                            .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries));
                     })
                 }
                 break;
 
             case CheckableIngredientList:
-                parseForQty(plugin, (c.props.list as HTMLElement), parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, overrides, onOverrideChange, recipeStandard, quantityEntries);
+                parseForQty(plugin, (c.props.list as HTMLElement), parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries);
                 break;
 
             default:
@@ -156,7 +153,6 @@ function injectQuantities(
 
 export function parseRecipeMarkdown(
     plugin: RecipeViewPlugin, text: string, path: string, component: Component,
-    overrides: Record<string, string> = {},
     onOverrideChange: (key: string, unit: string | null) => void = () => {},
     recipeStandard: UnitSystem = UnitSystem.METRIC,
 ) {
@@ -333,7 +329,7 @@ export function parseRecipeMarkdown(
     }
 
     const parseKeyCounter = { n: 0 };
-    injectQuantities(plugin, result, parseKeyCounter, overrides, onOverrideChange, recipeStandard, result.quantityEntries);
+    injectQuantities(plugin, result, parseKeyCounter, onOverrideChange, recipeStandard, result.quantityEntries);
 
     return result;
 }

@@ -98,7 +98,6 @@ export class RecipeView extends EditableFileView {
 
         const parsedRecipe = parseRecipeMarkdown(
             this.plugin, text, this.file!.path, this,
-            {},
             (key, unit) => {
                 store.ingredientOverrides.update((current) => {
                     if (unit === null) {

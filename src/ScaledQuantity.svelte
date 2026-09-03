@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from "svelte";
 	import { QtyFormatType, formatQuantity, convertUnitTo, getAlternates, getDefaultDisplay, canonicalUnit, unitDimension, displayKey, parseUnitKey, displayLabel, UnitSystem } from "./quantities";
 	import Fraction from "fraction.js";
 	import store from "./store";
@@ -9,7 +10,6 @@
 	export let unit: string | null;
 	export let qtyScaleStore;
 	export let qtyKey: string;
-	export let ingredientOverrides: Record<string, string>;
 	export let onOverrideChange: (key: string, unit: string | null) => void;
 	export let recipeStandard: UnitSystem = UnitSystem.METRIC;
 
@@ -17,12 +17,19 @@
 	qtyScaleStore.subscribe((s: Fraction) => (scale = s));
 
 	let plugin: RecipeViewPlugin;
-	store.plugin.subscribe((p) => (plugin = p));
+	const unsubPlugin = store.plugin.subscribe((p) => (plugin = p));
 
 	let displayStandard: UnitSystem;
-	store.unitSystem.subscribe((s) => (displayStandard = s));
+	const unsubSystem = store.unitSystem.subscribe((s) => (displayStandard = s));
 
-	let localOverride: string | null = ingredientOverrides[qtyKey] ?? null;
+	let localOverride: string | null = null;
+	const unsubOverrides = store.ingredientOverrides.subscribe((o) => (localOverride = o[qtyKey] ?? null));
+
+	onDestroy(() => {
+		unsubPlugin();
+		unsubSystem();
+		unsubOverrides();
+	});
 
 	$: dim = unit ? unitDimension(canonicalUnit(unit)) : null;
 	$: cycle = dim ? getAlternates(dim) : [];
