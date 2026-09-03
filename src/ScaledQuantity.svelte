@@ -65,13 +65,13 @@
 			plugin.settings.renderUnicodeFractions,
 		)}</span
 	>{#if display}
-		<button
+		&nbsp;<button
 			class="scale-unit"
 			class:clickable={canToggle}
 			class:overridden={localOverride !== null}
 			on:click={toggleUnit}
 			disabled={!canToggle}
-		>&nbsp;{displayLabel(display)}</button>{/if}</span
+		>{displayLabel(display)}</button>{/if}</span
 >
 
 <style>
@@ -83,24 +83,17 @@
 	}
 	.clickable {
 		cursor: pointer;
-		border-radius: var(--radius-s);
-		transition: background-color 0.1s;
 		background: none;
 		border: none;
 		padding: 0;
 		font: inherit;
 		color: inherit;
-	}
-	.clickable:hover {
-		background-color: var(--background-modifier-hover);
-	}
-	.clickable:disabled {
-		cursor: default;
-	}
-	.clickable:disabled:hover {
-		background: none;
+		text-decoration: underline;
+		text-decoration-thickness: 1px;
+		text-decoration-color: var(--text-accent);
+		text-underline-offset: 3px;
 	}
 	.overridden {
-		color: var(--text-accent);
+		font-weight: bold;
 	}
 </style>

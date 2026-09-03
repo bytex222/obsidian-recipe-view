@@ -128,6 +128,7 @@
 
 	function resetUnitsToDefault() {
 		store.unitSystem.set(recipeStandard);
+		store.ingredientOverrides.set({});
 	}
 
 	// Determining the recipe format

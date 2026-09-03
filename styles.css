@@ -30,3 +30,23 @@ settings:
   font-size: var(--font-text-size);
   line-height: var(--line-height-tight);
 }
+
+/* Unit buttons: strip theme button chrome so they render as plain text. */
+.markdown-rendered button.scale-unit {
+  border: none;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* Let the ingredient strikethrough reach the unit buttons (a <button> is
+   inline-block, so line-through from the checked .leaf does not propagate). */
+.leaf:has(input[type="checkbox"]:checked) button.scale-unit.clickable {
+  text-decoration: underline line-through;
+  text-decoration-color: inherit;
+}
+
+.leaf:has(input[type="checkbox"]:checked) button.scale-unit {
+  text-decoration: line-through;
+  text-decoration-color: inherit;
+}
