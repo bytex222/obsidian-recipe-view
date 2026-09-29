@@ -12,7 +12,7 @@
 	import { RecipeView } from "./recipe-view";
 	import { get } from "svelte/store";
 	import { onDestroy } from "svelte";
-	import { UnitSystem, bakeScaledQuantities } from "./quantities";
+	import { UnitSystem, bakeScaledQuantities, bakeScaledTemperatures } from "./quantities";
 	import { setFrontmatterServings, setFrontmatterUnitStandard } from "./frontmatter";
 
 	let plugin: RecipeViewPlugin;
@@ -45,6 +45,7 @@
 
 	export async function setAsDefault() {
 		const currentOverrides = get(store.ingredientOverrides);
+		const currentTempOverrides = get(store.temperatureOverrides);
 		const currentUnitSystem = get(store.unitSystem);
 		const currentServings = servingsNum;
 		const scale = qtyScale ?? new Fraction(1);
@@ -75,10 +76,30 @@
 			return;
 		}
 
+		// Also bake the currently displayed temperatures (if any were parsed).
+		let bakedText = baked.text;
+		const temperatures = parsedRecipe.temperatureEntries.map((entry) => ({
+			values: entry.values,
+			unit: entry.unit,
+			unitOverride: currentTempOverrides[entry.key] ?? null,
+			matchText: entry.matchText,
+		}));
+		if (temperatures.length > 0) {
+			const bakedTemps = bakeScaledTemperatures(bakedText, currentUnitSystem, temperatures);
+			if (bakedTemps.text === null) {
+				const reasons = bakedTemps.failures
+					.map((f) => `"${f.matchText}" ${f.reason}`)
+					.join("; ");
+				new Notice(`Could not save recipe as default: ${reasons}`);
+				return;
+			}
+			bakedText = bakedTemps.text;
+		}
+
 		// Persist the current servings and unit standard to frontmatter so
 		// the baked note's native units are interpreted correctly on load
 		const result = setFrontmatterUnitStandard(
-			setFrontmatterServings(baked.text, currentServings),
+			setFrontmatterServings(bakedText, currentServings),
 			currentUnitSystem,
 		);
 
@@ -124,11 +145,13 @@
 		servingsNum = baseServings;
 		store.unitSystem.set(recipeStandard);
 		store.ingredientOverrides.set({});
+		store.temperatureOverrides.set({});
 	}
 
 	function resetUnitsToDefault() {
 		store.unitSystem.set(recipeStandard);
 		store.ingredientOverrides.set({});
+		store.temperatureOverrides.set({});
 	}
 
 	// Determining the recipe format

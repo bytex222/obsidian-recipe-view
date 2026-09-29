@@ -29,11 +29,11 @@
 	}
 
 	function incrementScale() {
-		servingsNum = Math.round((servingsNum + baseServings * 0.25) * 100) / 100;
+		servingsNum = Math.round((servingsNum + baseServings) * 100) / 100;
 	}
 
 	function decrementScale() {
-		servingsNum = Math.max(1, Math.round((servingsNum - baseServings * 0.25) * 100) / 100);
+		servingsNum = Math.max(baseServings, Math.round((servingsNum - baseServings) * 100) / 100);
 	}
 
 	function onServingsInput(e: Event) {
@@ -88,7 +88,7 @@
 					type="number"
 					inputmode="decimal"
 					min="0.25"
-					step="0.25"
+					step="1"
 					on:blur={() => { if (!scaleNum || scaleNum < 0.25) { servingsNum = baseServings; } }}
 					on:focus={focusSelect}
 					value={scaleNum}

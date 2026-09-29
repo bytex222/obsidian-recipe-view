@@ -6,8 +6,9 @@ import { Component, MarkdownRenderer } from "obsidian";
 import store from "./store"
 import { Writable, get, writable } from "svelte/store"
 import Fraction from "fraction.js";
-import { matchQuantities, QtyFormatType, UnitSystem } from "./quantities";
+import { matchQuantities, matchTemperatures, QtyFormatType, TempUnit, UnitSystem } from "./quantities";
 import ScaledQuantity from "./ScaledQuantity.svelte";
+import ScaledTemperature from "./ScaledTemperature.svelte";
 import { ComponentType } from "svelte";
 
 
@@ -30,6 +31,13 @@ export interface QuantityEntry {
     unit: string | null;
 }
 
+export interface TemperatureEntry {
+    key: string;
+    matchText: string;
+    values: Fraction[];
+    unit: TempUnit;
+}
+
 export interface ParsedRecipe {
     title: string;
     thumbnailPath: string;
@@ -38,6 +46,7 @@ export interface ParsedRecipe {
     renderedMarkdownParent: HTMLElement;
     qtyScaleStore: Writable<Fraction>;
     quantityEntries: Array<QuantityEntry>;
+    temperatureEntries: Array<TemperatureEntry>;
 }
 
 function parseForQty(
@@ -109,6 +118,75 @@ function parseForQty(
     }
 }
 
+function parseForTemps(
+    plugin: RecipeViewPlugin,
+    n: Node,
+    tempKeyCounter: { n: number },
+    keyPrefix: string,
+    onTempOverrideChange: (key: string, unit: string | null) => void,
+    temperatureEntries: Array<TemperatureEntry>,
+) {
+    if (n.nodeType == Node.ELEMENT_NODE) {
+        if (
+            (n as HTMLElement).hasAttribute("data-qty") ||
+            (n as HTMLElement).hasAttribute("data-qty-no-parse")
+        ) {
+            return;
+        }
+        // Temperatures are parsed across whole elements, so skip content that
+        // shouldn't be treated as cooking temperatures.
+        if (["PRE", "CODE", "TABLE", "KBD", "SAMP"].includes(n.nodeName)) {
+            return;
+        }
+    }
+
+    if (n.nodeType == Node.TEXT_NODE) {
+        const parent = n.parentNode!;
+        let currentIndex = 0;
+        n.textContent = n.textContent!.normalize("NFKD").replaceAll("\u2044", "/");
+        for (const match of matchTemperatures(n.textContent!)) {
+            parent.insertBefore(
+                document.createTextNode(
+                    n.textContent!.slice(currentIndex, match.index)
+                ),
+                n
+            );
+            const tempTarget = createEl("span");
+            // The quantity pass runs afterwards and must skip these spans.
+            tempTarget.setAttribute("data-qty-no-parse", "true");
+            parent.insertBefore(tempTarget, n);
+            const tempKey = `${keyPrefix}-${tempKeyCounter.n++}`;
+            temperatureEntries.push({
+                key: tempKey,
+                matchText: n.textContent!.slice(match.index, match.index + match.length),
+                values: match.values,
+                unit: match.unit,
+            });
+            new ScaledTemperature({
+                target: tempTarget,
+                props: {
+                    values: match.values,
+                    unit: match.unit,
+                    tempKey: tempKey,
+                    onOverrideChange: onTempOverrideChange,
+                },
+            });
+            currentIndex = (match.index || currentIndex) + match.length;
+        }
+        parent.insertBefore(
+            document.createTextNode(n.textContent!.slice(currentIndex)),
+            n
+        );
+        parent.removeChild(n);
+    }
+
+    if (n.hasChildNodes()) {
+        Array.from(n.childNodes).forEach((c) =>
+            parseForTemps(plugin, c, tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries)
+        );
+    }
+}
+
 function injectQuantities(
     plugin: RecipeViewPlugin,
     parsedRecipe: ParsedRecipe,
@@ -144,10 +222,43 @@ function injectQuantities(
     })
 }
 
+function injectTemperatures(
+    plugin: RecipeViewPlugin,
+    parsedRecipe: ParsedRecipe,
+    tempKeyCounter: { n: number },
+    onTempOverrideChange: (key: string, unit: string | null) => void,
+    temperatureEntries: Array<TemperatureEntry>,
+) {
+    let compIdx = 0;
+    parsedRecipe.sections
+        .flatMap((s) => s.sideComponents.concat(s.mainComponents))
+        .sort((a, b) => a.origIndex - b.origIndex)
+        .map((c) => {
+        const keyPrefix = `c${compIdx++}`;
+        switch (c.type) {
+            case RecipeLeaf:
+                parseForTemps(plugin, (c.props.childNodesOf as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries);
+                break;
+
+            case SelectableStepList:
+                parseForTemps(plugin, (c.props.list as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries);
+                break;
+
+            case CheckableIngredientList:
+                parseForTemps(plugin, (c.props.list as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries);
+                break;
+
+            default:
+                break;
+        }
+    })
+}
+
 export function parseRecipeMarkdown(
     plugin: RecipeViewPlugin, text: string, path: string, component: Component,
     onOverrideChange: (key: string, unit: string | null) => void = () => {},
     recipeStandard: UnitSystem = UnitSystem.METRIC,
+    onTempOverrideChange: (key: string, unit: string | null) => void = () => {},
 ) {
     // Create our object to store the result.
     // - When we want to render HTML elements created from rendering the markdown, we need
@@ -167,6 +278,7 @@ export function parseRecipeMarkdown(
         renderedMarkdownParent: createDiv(),
         qtyScaleStore: writable(new Fraction(1)),
         quantityEntries: [],
+        temperatureEntries: [],
     };
 
     MarkdownRenderer.render(plugin.app, text, result.renderedMarkdownParent, path, component);
@@ -298,6 +410,12 @@ export function parseRecipeMarkdown(
     }
 
     const parseKeyCounter = { n: 0 };
+    // Temperatures are injected before quantities so that tokens like "350°F"
+    // at the start of a text node aren't split up by the quantity number matcher.
+    if (plugin.settings.convertCookingTemps) {
+        const tempKeyCounter = { n: 0 };
+        injectTemperatures(plugin, result, tempKeyCounter, onTempOverrideChange, result.temperatureEntries);
+    }
     injectQuantities(plugin, result, parseKeyCounter, onOverrideChange, recipeStandard, result.quantityEntries);
 
     return result;

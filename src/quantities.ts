@@ -588,6 +588,174 @@ export function bakeScaledQuantities(
     return { text: result, failures: [] };
 }
 
+export type TempUnit = "C" | "F";
+
+/** The temperature unit displayed for a measurement standard. */
+export function tempUnitForSystem(system: UnitSystem): TempUnit {
+	return system === UnitSystem.METRIC ? "C" : "F";
+}
+
+/**
+ * Convert a temperature `value` between Celsius and Fahrenheit. Temperatures
+ * use an additive conversion rather than the multiplicative factors of
+ * {@link convertUnitTo}, so they are handled separately from quantities.
+ */
+export function convertTempValue(value: Fraction, from: TempUnit, to: TempUnit): Fraction {
+	if (from === to) return value;
+	if (from === "C") return value.mul(9).div(5).add(32);
+	return value.sub(32).mul(5).div(9);
+}
+
+/**
+ * Round a temperature value to the nearest 5 degrees for display, matching
+ * common oven conversion tables (e.g. 350°F → 175°C).
+ */
+export function formatTempValue(value: Fraction): string {
+	const rounded = Math.round(value.valueOf() / 5) * 5;
+	return String(rounded);
+}
+
+/**
+ * Render converted temperature value(s) (already in `unit`) as display text.
+ * Range values are joined with an en dash: "175–200°C".
+ */
+export function formatTemp(values: Fraction[], unit: TempUnit): string {
+	const nums = values.map((v) => formatTempValue(v)).join("\u2013");
+	return `${nums}\u00B0${unit}`;
+}
+
+export interface TempMatch {
+	index: number;
+	length: number;
+	values: Fraction[];
+	unit: TempUnit;
+}
+
+const TEMP_NUMBER = String.raw`-?\d+(?:\.\d+)?`;
+const TEMP_UNIT = String.raw`(?:°\s*(?:Fahrenheit|Celsius|[FC])|degrees?\s+(?:Fahrenheit|Celsius|[FC]))\b`;
+
+function parseTempUnit(u: string): TempUnit {
+	return /C/i.test(u) ? "C" : "F";
+}
+
+/**
+ * Match temperature tokens in a string. Supports the degree-symbol form
+ * ("350°F", "180 °C", "350° Fahrenheit"), the word form ("350 degrees F",
+ * "350 degrees Celsius"), negative values ("-18°C"), and ranges ("350-400°F",
+ * "325–375°F"). A range is matched as a single token so both endpoints convert
+ * together; anything matched as part of a range is excluded from single matches.
+ */
+export function matchTemperatures(str: string): TempMatch[] {
+	const rangeRe = new RegExp(
+		`(?<range1>${TEMP_NUMBER})\\s*[-\\u2013]\\s*(?<range2>${TEMP_NUMBER})\\s*(?<unit>${TEMP_UNIT})`,
+		"igu",
+	);
+	const singleRe = new RegExp(`(?<number>${TEMP_NUMBER})\\s*(?<unit>${TEMP_UNIT})`, "igu");
+
+	const ranges: TempMatch[] = [];
+	for (const m of str.matchAll(rangeRe)) {
+		ranges.push({
+			index: m.index ?? 0,
+			length: m[0].length,
+			values: [new Fraction(m.groups!.range1), new Fraction(m.groups!.range2)],
+			unit: parseTempUnit(m.groups!.unit),
+		});
+	}
+
+	const singles: TempMatch[] = [];
+	for (const m of str.matchAll(singleRe)) {
+		const index = m.index ?? 0;
+		const overlaps = ranges.some(
+			(r) => index < r.index + r.length && r.index < index + m[0].length,
+		);
+		if (!overlaps) {
+			singles.push({
+				index,
+				length: m[0].length,
+				values: [new Fraction(m.groups!.number)],
+				unit: parseTempUnit(m.groups!.unit),
+			});
+		}
+	}
+
+	return [...ranges, ...singles].sort((a, b) => a.index - b.index);
+}
+
+export interface BakeableTemperature {
+	values: Fraction[];
+	unit: TempUnit;
+	unitOverride: string | null;
+	matchText: string;
+}
+
+/**
+ * Bake the currently displayed (unit-converted) temperatures into the raw
+ * markdown text. Each temperature token is associated with its raw match in
+ * document order, in the same manner as {@link bakeScaledQuantities}; ranges
+ * are rewritten as a single token so both endpoints stay converted together.
+ */
+export function bakeScaledTemperatures(
+	rawText: string,
+	displayStandard: UnitSystem,
+	temperatures: Array<BakeableTemperature>,
+): BakeResult {
+	const normalizedText = rawText.normalize("NFKD").replaceAll("\u2044", "/");
+	const rawMatches = matchTemperatures(normalizedText);
+	const rawPos = normToRawMap(rawText, normalizedText);
+
+	const failures: Array<BakeFailure> = [];
+	const replacements: Array<{ startRaw: number; endRaw: number; newText: string }> = [];
+	let rawIdx = 0;
+	let cursor = 0;
+
+	for (const temp of temperatures) {
+		const displayUnit: TempUnit = (temp.unitOverride as TempUnit) ?? tempUnitForSystem(displayStandard);
+		const newText = formatTemp(
+			temp.values.map((v) => convertTempValue(v, temp.unit, displayUnit)),
+			displayUnit,
+		);
+
+		let match: { index: number; length: number } | null = null;
+		for (let i = rawIdx; i < rawMatches.length; i++) {
+			const candidate = rawMatches[i];
+			if (normalizedText.slice(candidate.index, candidate.index + candidate.length) === temp.matchText) {
+				rawIdx = i + 1;
+				match = { index: candidate.index, length: candidate.length };
+				break;
+			}
+		}
+
+		if (match === null) {
+			const fallbackIndex = findMatchText(normalizedText, rawMatches, temp.matchText, cursor);
+			if (fallbackIndex === -1) {
+				failures.push({
+					matchText: temp.matchText,
+					reason: "couldn't be found in the raw note text",
+				});
+				continue;
+			}
+			match = { index: fallbackIndex, length: temp.matchText.length };
+		}
+
+		cursor = match.index + match.length;
+		const startRaw = rawPos[match.index];
+		const endRaw = rawPos[match.index + match.length];
+
+		replacements.push({ startRaw, endRaw, newText });
+	}
+
+	if (failures.length > 0) {
+		return { text: null, failures };
+	}
+
+	let result = rawText;
+	for (let i = replacements.length - 1; i >= 0; i--) {
+		const { startRaw, endRaw, newText } = replacements[i];
+		result = result.slice(0, startRaw) + newText + result.slice(endRaw);
+	}
+	return { text: result, failures: [] };
+}
+
 /**
  * Locate `matchText` in `normalizedText` as a standalone token, starting the
  * search at `fromIndex`. The match must not be immediately preceded by a

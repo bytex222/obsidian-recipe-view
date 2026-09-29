@@ -104,6 +104,7 @@ export class RecipeView extends EditableFileView {
         }
         store.unitSystem.set(recipeStandard);
         store.ingredientOverrides.set({});
+        store.temperatureOverrides.set({});
 
         const parsedRecipe = parseRecipeMarkdown(
             this.plugin, text, this.file!.path, this,
@@ -118,6 +119,16 @@ export class RecipeView extends EditableFileView {
                 });
             },
             recipeStandard,
+            (key, unit) => {
+                store.temperatureOverrides.update((current) => {
+                    if (unit === null) {
+                        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                        const { [key]: _, ...rest } = current;
+                        return rest;
+                    }
+                    return { ...current, [key]: unit };
+                });
+            },
         );
 
         if (this.plugin.settings.useImageProperty && image) {

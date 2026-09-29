@@ -21,6 +21,7 @@ interface RecipeViewPluginSettings {
 	tbspMl: number;
 	tspMl: number;
 	tag: string;
+	convertCookingTemps: boolean;
 }
 
 const ALL_SYSTEMS = [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US];
@@ -41,6 +42,7 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	tbspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tbspMl,
 	tspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tspMl,
 	tag: '',
+	convertCookingTemps: false,
 }
 
 export default class RecipeViewPlugin extends Plugin {
@@ -235,6 +237,16 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.unitSystem)
 				.onChange(async (value) => {
 					this.plugin.settings!.unitSystem = value as UnitSystem;
+					await this.plugin.saveSettings();
+				}));
+
+		new Setting(containerEl)
+			.setName('Convert cooking temperatures')
+			.setDesc('Convert temperatures (°C/°F) to the selected unit system. When on, temperatures in recipe cards can be clicked to switch between Celsius and Fahrenheit.')
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings!.convertCookingTemps)
+				.onChange(async (value) => {
+					this.plugin.settings!.convertCookingTemps = value;
 					await this.plugin.saveSettings();
 				}));
 
