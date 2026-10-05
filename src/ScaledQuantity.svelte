@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onDestroy } from "svelte";
-	import { QtyFormatType, formatQuantity, convertUnitTo, getAlternates, getDefaultDisplay, canonicalUnit, unitDimension, displayKey, parseUnitKey, displayLabel, UnitSystem } from "./quantities";
+	import { QtyFormatType, formatQuantity, convertUnitTo, getAlternates, resolveDisplayTarget, canonicalUnit, unitDimension, displayKey, parseUnitKey, displayLabel, UnitSystem } from "./quantities";
+	import type { DisplayMode } from "./quantities";
 	import Fraction from "fraction.js";
 	import store from "./store";
 	import RecipeViewPlugin from "./main";
@@ -19,21 +20,22 @@
 	let plugin: RecipeViewPlugin;
 	const unsubPlugin = store.plugin.subscribe((p) => (plugin = p));
 
-	let displayStandard: UnitSystem;
-	const unsubSystem = store.unitSystem.subscribe((s) => (displayStandard = s));
+	let displayMode: DisplayMode;
+	const unsubMode = store.displayMode.subscribe((m) => (displayMode = m));
 
 	let localOverride: string | null = null;
 	const unsubOverrides = store.ingredientOverrides.subscribe((o) => (localOverride = o[qtyKey] ?? null));
 
 	onDestroy(() => {
 		unsubPlugin();
-		unsubSystem();
+		unsubMode();
 		unsubOverrides();
 	});
 
+	$: effectiveStandard = displayMode === "mixed" ? recipeStandard : displayMode;
 	$: dim = unit ? unitDimension(canonicalUnit(unit)) : null;
-	$: cycle = dim ? getAlternates(dim, displayStandard) : [];
-	$: defaultDisplay = unit ? getDefaultDisplay(unit, displayStandard) : null;
+	$: cycle = dim ? getAlternates(dim, effectiveStandard) : [];
+	$: defaultDisplay = unit ? resolveDisplayTarget(unit, null, displayMode, recipeStandard) : null;
 	$: defaultKey = defaultDisplay ? displayKey(defaultDisplay) : null;
 	$: displayKey_ =
 		localOverride && cycle.some((d) => displayKey(d) === localOverride)

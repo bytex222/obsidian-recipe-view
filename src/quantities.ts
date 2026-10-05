@@ -162,7 +162,15 @@ function isNativeUnit(unit: string, system: UnitSystem): boolean {
 export interface DisplayUnit {
     unit: string;
     standard: UnitSystem;
+    /** True when the unit is shown as the note wrote it (no system qualifier). */
+    asWritten?: boolean;
 }
+
+/**
+ * How quantities are displayed: a concrete unit system, or `"mixed"` meaning
+ * each quantity is shown in the unit it was written with.
+ */
+export type DisplayMode = UnitSystem | "mixed";
 
 /** Compact key for storing a DisplayUnit (e.g. `cups:imperial`, `mL:metric`). */
 export function displayKey(d: DisplayUnit): string {
@@ -248,12 +256,33 @@ export function getDefaultDisplay(unit: string, standard: UnitSystem): DisplayUn
 }
 
 /**
+ * The display target for a quantity, given the current display mode. A stored
+ * per-ingredient override always wins. In `"mixed"` (as-written) mode the
+ * quantity keeps its original unit, interpreted in the recipe's standard;
+ * otherwise it is normalised to the selected unit system.
+ */
+export function resolveDisplayTarget(
+    unit: string | null,
+    unitOverride: string | null,
+    mode: DisplayMode,
+    recipeStandard: UnitSystem,
+): DisplayUnit {
+    if (unitOverride) {
+        const parsed = parseUnitKey(unitOverride);
+        if (parsed) return parsed;
+    }
+    if (mode === "mixed") return { unit: canonicalUnit(unit ?? ""), standard: recipeStandard, asWritten: true };
+    return getDefaultDisplay(unit ?? "", mode);
+}
+
+/**
  * Human-readable label for a display unit. cups/tbsp/tsp are the universal set
  * and need no qualifier; imperial-family units carry a "Imperial"/"US" suffix so
  * the UK and US entries in the rotation can be told apart.
  */
 export function displayLabel(d: DisplayUnit): string {
     if (["cups", "tbsp", "tsp"].includes(d.unit)) return d.unit;
+    if (d.asWritten) return d.unit;
     if (d.standard === UnitSystem.IMPERIAL) return `${d.unit} (Imperial)`;
     if (d.standard === UnitSystem.IMPERIAL_US) return `${d.unit} (US)`;
     return d.unit;
@@ -514,10 +543,11 @@ export function bakeScaledQuantities(
     unitRegex: string,
     scale: Fraction,
     unicodeFractions: boolean,
-    displayStandard: UnitSystem,
+    displayMode: DisplayMode,
     quantities: Array<BakeableQuantity>,
-    recipeStandard: UnitSystem = displayStandard,
+    recipeStandard?: UnitSystem,
 ): BakeResult {
+    const recipeStd = recipeStandard ?? (displayMode === "mixed" ? UnitSystem.METRIC : displayMode);
     const normalizedText = rawText.normalize("NFKD").replaceAll("\u2044", "/");
     const rawMatches = matchQuantities(normalizedText, unitRegex);
     const rawPos = normToRawMap(rawText, normalizedText);
@@ -529,14 +559,12 @@ export function bakeScaledQuantities(
 
     for (const qty of quantities) {
         // Compute the baked replacement text for this quantity once. The target
-        // display unit comes from the per-ingredient override (a unit:standard
-        // key) or the display standard's default; the original unit is
+        // display unit comes from the per-ingredient override, the as-written
+        // mode, or the display standard's default; the original unit is
         // interpreted in the recipe's standard.
-        const target: DisplayUnit = qty.unitOverride
-            ? (parseUnitKey(qty.unitOverride) ?? getDefaultDisplay(qty.unit ?? "", displayStandard))
-            : getDefaultDisplay(qty.unit ?? "", displayStandard);
+        const target: DisplayUnit = resolveDisplayTarget(qty.unit, qty.unitOverride, displayMode, recipeStd);
         const converted = qty.unit
-            ? convertUnitTo(qty.value, qty.unit, recipeStandard, target.unit, target.standard)
+            ? convertUnitTo(qty.value, qty.unit, recipeStd, target.unit, target.standard)
             : null;
         const displayValue = converted ? converted.value : qty.value;
         const displayFormat = converted ? converted.format : qty.format;

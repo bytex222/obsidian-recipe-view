@@ -17,6 +17,8 @@ Easily scale the ingredient quantities in your recipes using the widget at the t
 Scaling display
 ***************
 
+By default (see the **"Always show units as written"** setting), each ingredient is shown in the unit it was written with, so a recipe that mixes units (e.g. ``200 mL`` and ``8 oz``) stays mixed, and the **Default** button returns to those written units. Picking a specific unit system from the ruler menu (or clicking an individual ingredient's unit) converts to that system instead.
+
 When rescaling, units will be displayed as either a decimal or a fraction based on what was used in the original, or if the original was an integer then a choice is made based on the unit used. All displayed fractions are presented as mixed numbers with the fraction part rounded to the nearest 1/16, and there is a setting to make them nicely rendered in unicode regardless of the input format. There does not need to be a space between the number and the unit, but all quantites will be rendered with a space. Likewise, any dashes in mixed numbers will be rendered as a space.
 
 If the recipe is scaled, any quantities that have been adjusted will have an underline to make it clear what has and has not changed.

@@ -12,7 +12,8 @@
 	import { RecipeView } from "./recipe-view";
 	import { get } from "svelte/store";
 	import { onDestroy } from "svelte";
-	import { UnitSystem, bakeScaledQuantities, bakeScaledTemperatures } from "./quantities";
+	import { UnitSystem, bakeScaledQuantities, bakeScaledTemperatures, getUnitSystem, resolveDisplayTarget } from "./quantities";
+	import type { DisplayMode } from "./quantities";
 	import { setFrontmatterServings, setFrontmatterUnitStandard, setFrontmatterLastMade } from "./frontmatter";
 
 	let plugin: RecipeViewPlugin;
@@ -42,6 +43,7 @@
 		const currentOverrides = get(store.ingredientOverrides);
 		const currentTempOverrides = get(store.temperatureOverrides);
 		const currentUnitSystem = get(store.unitSystem);
+		const displayMode = get(store.displayMode);
 		const currentServings = servingsNum;
 		const scale = qtyScale ?? new Fraction(1);
 
@@ -59,7 +61,7 @@
 			plugin.settings.unitRegex,
 			scale,
 			plugin.settings.renderUnicodeFractions,
-			currentUnitSystem,
+			displayMode,
 			quantities,
 			recipeStandard,
 		);
@@ -92,10 +94,12 @@
 		}
 
 		// Persist the current servings and unit standard to frontmatter so
-		// the baked note's native units are interpreted correctly on load
+		// the baked note's native units are interpreted correctly on load.
+		// Mixed units are recorded as `mixed`.
+		const detectedStandard = detectUnitStandard(quantities, displayMode, currentUnitSystem);
 		const result = setFrontmatterUnitStandard(
 			setFrontmatterServings(bakedText, currentServings),
-			currentUnitSystem,
+			detectedStandard,
 		);
 
 		// Write the file once
@@ -110,7 +114,7 @@
 			return;
 		}
 
-		recipeStandard = currentUnitSystem;
+		recipeStandard = detectedStandard === "mixed" ? recipeStandard : detectedStandard;
 		baseServings = currentServings;
 
 		// Wait for the metadata cache to pick up the new frontmatter so the
@@ -177,17 +181,24 @@
 		new Notice(`Marked as made today (${dateStr})`);
 	}
 
-	function resetToDefault() {
-		servingsNum = baseServings;
-		store.unitSystem.set(recipeStandard);
+	function defaultUnitsMode(): DisplayMode {
+		return plugin.settings.preserveOriginalUnits ? "mixed" : recipeStandard;
+	}
+
+	function setDisplayMode(mode: DisplayMode) {
+		store.displayMode.set(mode);
+		store.unitSystem.set(mode === "mixed" ? recipeStandard : mode);
 		store.ingredientOverrides.set({});
 		store.temperatureOverrides.set({});
 	}
 
+	function resetToDefault() {
+		servingsNum = baseServings;
+		setDisplayMode(defaultUnitsMode());
+	}
+
 	function resetUnitsToDefault() {
-		store.unitSystem.set(recipeStandard);
-		store.ingredientOverrides.set({});
-		store.temperatureOverrides.set({});
+		setDisplayMode(defaultUnitsMode());
 	}
 
 	function systemLabel(system: UnitSystem): string {
@@ -196,15 +207,44 @@
 		return "US";
 	}
 
+	function detectUnitStandard(
+		quantities: Array<{ unit: string | null; unitOverride: string | null }>,
+		displayMode: DisplayMode,
+		fallback: UnitSystem,
+	): UnitSystem | "mixed" {
+		const systems = new Set<UnitSystem>();
+		for (const q of quantities) {
+			const target = resolveDisplayTarget(q.unit, q.unitOverride, displayMode, recipeStandard);
+			const system = getUnitSystem(target.unit);
+			if (system) systems.add(system);
+		}
+		if (systems.size === 0) return fallback;
+		if (systems.size === 1) {
+			const only = [...systems][0];
+			return only === UnitSystem.IMPERIAL && fallback === UnitSystem.IMPERIAL_US
+				? UnitSystem.IMPERIAL_US
+				: only;
+		}
+		return "mixed";
+	}
+
 	export function showUnitMenu(event: MouseEvent) {
 		const menu = new Menu();
-		const current = get(store.unitSystem);
+		const mode = get(store.displayMode);
 		for (const system of plugin.settings.enabledSystems) {
 			menu.addItem((item) =>
 				item
 					.setTitle(systemLabel(system))
-					.setChecked(current === system)
-					.onClick(() => store.unitSystem.set(system))
+					.setChecked(mode === system)
+					.onClick(() => setDisplayMode(system))
+			);
+		}
+		if (plugin.settings.preserveOriginalUnits) {
+			menu.addItem((item) =>
+				item
+					.setTitle("As Written")
+					.setChecked(mode === "mixed")
+					.onClick(() => setDisplayMode("mixed"))
 			);
 		}
 		menu.addSeparator();

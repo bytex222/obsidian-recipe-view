@@ -1,6 +1,6 @@
 import { describe, expect, beforeEach, test } from '@jest/globals';
 import Fraction from "fraction.js";
-import { reUnicodeFractions, matchQuantities, QtyFormatType, formatQuantity, DEFAULT_UNIT, getUnitSystem, convertUnit, convertUnitTo, getAlternates, getDefaultDisplay, displayKey, displayLabel, UnitSystem, bakeScaledQuantities, normToRawMap, setUnitConfig, CUP_SPOON_PRESETS } from './quantities'
+import { reUnicodeFractions, matchQuantities, QtyFormatType, formatQuantity, DEFAULT_UNIT, getUnitSystem, convertUnit, convertUnitTo, getAlternates, getDefaultDisplay, resolveDisplayTarget, displayKey, displayLabel, UnitSystem, bakeScaledQuantities, normToRawMap, setUnitConfig, CUP_SPOON_PRESETS } from './quantities'
 
 beforeEach(() => {
     setUnitConfig({
@@ -584,6 +584,13 @@ describe('unit cycles and defaults', () => {
         expect(displayLabel({ unit: "fl oz", standard: UnitSystem.IMPERIAL_US })).toBe("fl oz (US)");
         expect(displayLabel({ unit: "oz", standard: UnitSystem.IMPERIAL_US })).toBe("oz (US)");
     });
+    test('as-written units are shown verbatim without a system qualifier', () => {
+        expect(displayLabel({ unit: "mL", standard: UnitSystem.IMPERIAL_US, asWritten: true })).toBe("mL");
+        expect(displayLabel({ unit: "g", standard: UnitSystem.IMPERIAL, asWritten: true })).toBe("g");
+        expect(displayLabel({ unit: "oz", standard: UnitSystem.IMPERIAL_US, asWritten: true })).toBe("oz");
+        expect(displayLabel({ unit: "fl oz", standard: UnitSystem.IMPERIAL_US, asWritten: true })).toBe("fl oz");
+        expect(displayLabel({ unit: "cups", standard: UnitSystem.IMPERIAL, asWritten: true })).toBe("cups");
+    });
 });
 
 describe('mapping normalised offsets to raw offsets', () => {
@@ -849,5 +856,36 @@ describe('per-unit cup sizes', () => {
             const cup = convertUnitTo(new Fraction(1), "cups", system, "mL", system)!;
             expect(cup.value.valueOf()).toBeCloseTo(300, 0);
         }
+    });
+});
+
+describe('as-written (mixed) display', () => {
+    test('resolveDisplayTarget keeps the original unit in mixed mode', () => {
+        expect(resolveDisplayTarget("mL", null, "mixed", UnitSystem.IMPERIAL)).toEqual({ unit: "mL", standard: UnitSystem.IMPERIAL, asWritten: true });
+        expect(resolveDisplayTarget("oz", null, "mixed", UnitSystem.METRIC)).toEqual({ unit: "oz", standard: UnitSystem.METRIC, asWritten: true });
+    });
+    test('resolveDisplayTarget normalises to a concrete system', () => {
+        expect(resolveDisplayTarget("oz", null, UnitSystem.METRIC, UnitSystem.METRIC)).toEqual({ unit: "g", standard: UnitSystem.METRIC });
+    });
+    test('resolveDisplayTarget lets an override win', () => {
+        expect(resolveDisplayTarget("g", "oz:imperial", "mixed", UnitSystem.METRIC)).toEqual({ unit: "oz", standard: UnitSystem.IMPERIAL });
+    });
+    test('bakes mixed units as written while scaling', () => {
+        const raw = "200 mL milk\n8 oz chocolate";
+        const quantities = [
+            { value: new Fraction(200), format: QtyFormatType.DECIMAL, unit: "mL", unitOverride: null, matchText: "200 mL" },
+            { value: new Fraction(8), format: QtyFormatType.DECIMAL, unit: "oz", unitOverride: null, matchText: "8 oz" },
+        ];
+        const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction("2"), false, "mixed", quantities, UnitSystem.METRIC);
+        expect(result.text).toBe("400 mL milk\n16 oz chocolate");
+    });
+    test('a concrete system converts all baked units', () => {
+        const raw = "200 mL milk\n8 oz chocolate";
+        const quantities = [
+            { value: new Fraction(200), format: QtyFormatType.DECIMAL, unit: "mL", unitOverride: null, matchText: "200 mL" },
+            { value: new Fraction(8), format: QtyFormatType.DECIMAL, unit: "oz", unitOverride: null, matchText: "8 oz" },
+        ];
+        const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction("1"), false, UnitSystem.METRIC, quantities, UnitSystem.METRIC);
+        expect(result.text).toBe("200 mL milk\n226.796 g chocolate");
     });
 });

@@ -12,7 +12,7 @@ Optionally include these properties at the top of the note inside a `---` block.
 
 - `servings`: a positive integer. This is the base the recipe scales from; if omitted the recipe defaults to 1.
 - `serving-type`: the label shown next to the servings control (e.g. `Servings`, `Biscuits`, `Cocktails`).
-- `units`: the note's native measurement system — exactly `metric` or `imperial`. This is required for unit conversion to work correctly.
+- `units`: the note's native measurement system — `metric`, `imperial`, `imperial_us`, or `mixed` (for notes that deliberately use a mix of units). This is required for unit conversion to work correctly.
 - `image`: a path or `[[wikilink]]` to a thumbnail image. Only used when the plugin's "Use image property" setting is enabled; otherwise the first image in the note is used automatically.
 - `tags`: if the plugin is configured with a recipe tag, include it here so the note opens in the recipe card automatically.
 

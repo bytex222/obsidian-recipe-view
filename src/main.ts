@@ -16,6 +16,7 @@ interface RecipeViewPluginSettings {
 	hiddenTags: Array<string>;
 	unitSystem: UnitSystem;
 	enabledSystems: Array<UnitSystem>;
+	preserveOriginalUnits: boolean;
 	useSingleCupSet: boolean;
 	cupMl: number;
 	tbspMl: number;
@@ -37,6 +38,7 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	hiddenTags: [],
 	unitSystem: UnitSystem.METRIC,
 	enabledSystems: [...ALL_SYSTEMS],
+	preserveOriginalUnits: true,
 	useSingleCupSet: true,
 	cupMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].cupMl,
 	tbspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tbspMl,
@@ -276,6 +278,19 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 						this.plugin.applyUnitConfig();
 					}));
 		}
+
+		new Setting(containerEl)
+			.setName('Always show units as written')
+			.setDesc('When on, recipes open showing each ingredient in the unit it was written with, and the unit menu (ruler icon) is the only way to convert. When off, recipes are normalised to their units setting. Turning this on also lets "Set as default" keep mixed units in the note.')
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings!.preserveOriginalUnits)
+				.onChange(async (value) => {
+					this.plugin.settings!.preserveOriginalUnits = value;
+					await this.plugin.saveSettings();
+					this.app.workspace.getLeavesOfType(VIEW_TYPE_RECIPE).forEach((leaf) => {
+						(leaf.view as RecipeView)?.renderRecipe();
+					});
+				}));
 
 		new Setting(containerEl)
 			.setName('Single cup system')

@@ -30,14 +30,14 @@ export class RecipeView extends EditableFileView {
 
     async onOpen() {
         this.renderRecipe();
-        this.addAction("calendar-plus", "Mark as made today", () => {
-            this.content?.markMadeToday();
-        });
         this.addAction("bookmark", "Set recipe state as default", () => {
             this.content?.setAsDefault();
         });
         this.addAction("ruler", "Change unit system", (evt) => {
             this.content?.showUnitMenu(evt);
+        });
+        this.addAction("calendar-plus", "Mark as made today", () => {
+            this.content?.markMadeToday();
         });
         // These events can be registered directly as they'll be cleaned up
         // when `containerEl` goes out of scope
@@ -104,6 +104,7 @@ export class RecipeView extends EditableFileView {
             recipeStandard = this.plugin.settings.enabledSystems[0] ?? UnitSystem.METRIC;
         }
         store.unitSystem.set(recipeStandard);
+        store.displayMode.set(this.plugin.settings.preserveOriginalUnits ? "mixed" : recipeStandard);
         store.ingredientOverrides.set({});
         store.temperatureOverrides.set({});
 
