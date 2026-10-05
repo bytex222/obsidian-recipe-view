@@ -1,5 +1,5 @@
 import RecipeViewPlugin from "./main";
-import { EditableFileView, Keymap, Menu, TFile, WorkspaceLeaf } from "obsidian";
+import { EditableFileView, Keymap, TFile, WorkspaceLeaf } from "obsidian";
 import RecipeCard from "./RecipeCard.svelte"
 import { parseRecipeMarkdown } from "./parsing";
 import { UnitSystem } from "./quantities";
@@ -30,6 +30,12 @@ export class RecipeView extends EditableFileView {
 
     async onOpen() {
         this.renderRecipe();
+        this.addAction("calendar-plus", "Mark as made today", () => {
+            this.content?.markMadeToday();
+        });
+        this.addAction("bookmark", "Set recipe state as default", () => {
+            this.content?.setAsDefault();
+        });
         // These events can be registered directly as they'll be cleaned up
         // when `containerEl` goes out of scope
         this.containerEl.on('mouseover', 'a.internal-link', (e, el) => {
@@ -60,14 +66,6 @@ export class RecipeView extends EditableFileView {
 		this.content?.$destroy();
 	}
 
-	onMoreOptionsMenu(menu: Menu) {
-		menu.addItem((item) => {
-			item.setTitle("Set recipe state as default")
-				.setIcon("bookmark")
-				.onClick(() => this.content?.setAsDefault());
-		});
-	}
-
     async onLoadFile(file: TFile): Promise<void> {
         super.onLoadFile(file);
         this.renderRecipe();
@@ -83,7 +81,7 @@ export class RecipeView extends EditableFileView {
 
         // Read base servings and serving type from frontmatter
         const baseServings = typeof frontmatter?.servings === 'number' && frontmatter.servings > 0 ? frontmatter.servings : 1;
-        const servingType = typeof frontmatter?.servingType === 'string' ? frontmatter.servingType : 'Servings';
+        const servingType = typeof frontmatter?.['serving-type'] === 'string' ? frontmatter['serving-type'] : 'Servings';
 
         // The recipe's unit standard: frontmatter `units:` is authoritative,
         // falling back to the global setting. The standard is then resolved to

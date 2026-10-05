@@ -11,7 +11,7 @@ You are writing recipe notes for the Obsidian `recipe-view` plugin. Format each 
 Optionally include these properties at the top of the note inside a `---` block. Any other properties you add will be displayed as recipe details under the title.
 
 - `servings`: a positive integer. This is the base the recipe scales from; if omitted the recipe defaults to 1.
-- `servingType`: the label shown next to the servings control (e.g. `Servings`, `Biscuits`, `Cocktails`).
+- `serving-type`: the label shown next to the servings control (e.g. `Servings`, `Biscuits`, `Cocktails`).
 - `units`: the note's native measurement system — exactly `metric` or `imperial`. This is required for unit conversion to work correctly.
 - `image`: a path or `[[wikilink]]` to a thumbnail image. Only used when the plugin's "Use image property" setting is enabled; otherwise the first image in the note is used automatically.
 - `tags`: if the plugin is configured with a recipe tag, include it here so the note opens in the recipe card automatically.
@@ -22,7 +22,7 @@ Example:
 ---
 title: Chocolate Chip Cookies
 servings: 24
-servingType: Cookies
+serving-type: Cookies
 units: imperial
 tags:
   - recipe

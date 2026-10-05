@@ -70,3 +70,11 @@ export function setFrontmatterServings(text: string, servings: number): string {
 export function setFrontmatterUnitStandard(text: string, standard: string): string {
     return setFrontmatterKey(text, "units", standard);
 }
+
+/**
+ * Set the `last-made` property (the date the recipe was last prepared) in a
+ * markdown note's frontmatter block. Any existing value is overwritten.
+ */
+export function setFrontmatterLastMade(text: string, date: string): string {
+    return setFrontmatterKey(text, "last-made", date);
+}

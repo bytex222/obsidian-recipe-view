@@ -1,6 +1,6 @@
 ---
 servings: 48
-servingType: Cookies
+serving-type: Cookies
 units: imperial
 tags:
   - recipe

@@ -13,7 +13,7 @@
 	import { get } from "svelte/store";
 	import { onDestroy } from "svelte";
 	import { UnitSystem, bakeScaledQuantities, bakeScaledTemperatures } from "./quantities";
-	import { setFrontmatterServings, setFrontmatterUnitStandard } from "./frontmatter";
+	import { setFrontmatterServings, setFrontmatterUnitStandard, setFrontmatterLastMade } from "./frontmatter";
 
 	let plugin: RecipeViewPlugin;
 	const unsubPlugin = store.plugin.subscribe((p) => (plugin = p));
@@ -139,6 +139,47 @@
 		} catch (e) {
 			new Notice(`Recipe saved as default, but the card couldn't be re-rendered: ${String(e)}`);
 		}
+	}
+
+	export async function markMadeToday() {
+		if (!plugin.app.vault.getAbstractFileByPath(file.path)) {
+			new Notice("Could not mark recipe as made today: the note no longer exists.");
+			return;
+		}
+		const text = await plugin.app.vault.read(file);
+		const now = new Date();
+		const dateStr =
+			`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+		const result = setFrontmatterLastMade(text, dateStr);
+
+		try {
+			await plugin.app.vault.modify(file, result);
+		} catch (e) {
+			new Notice(`Could not mark recipe as made today: ${String(e)}`);
+			return;
+		}
+
+		// Wait for the metadata cache to pick up the new frontmatter so the
+		// re-render reflects the updated date
+		await new Promise<void>((resolve) => {
+			const timer = setTimeout(resolve, 200);
+			const listener = (changedFile: unknown) => {
+				if ((changedFile as TFile).path === file.path) {
+					clearTimeout(timer);
+					plugin.app.metadataCache.off("changed", listener);
+					resolve();
+				}
+			};
+			plugin.app.metadataCache.on("changed", listener);
+		});
+
+		try {
+			await view.renderRecipe();
+		} catch (e) {
+			new Notice(`Marked as made today, but the card couldn't be re-rendered: ${String(e)}`);
+			return;
+		}
+		new Notice(`Marked as made today (${dateStr})`);
 	}
 
 	function resetToDefault() {

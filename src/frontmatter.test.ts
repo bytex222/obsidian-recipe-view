@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { setFrontmatterServings, setFrontmatterUnitStandard } from './frontmatter'
+import { setFrontmatterServings, setFrontmatterUnitStandard, setFrontmatterLastMade } from './frontmatter'
 
 describe('setFrontmatterServings', () => {
     test('replaces servings in an existing frontmatter block', () => {
@@ -78,5 +78,27 @@ describe('setFrontmatterUnitStandard', () => {
         const raw = "---\nservings: 4\n---\n# Cake";
         expect(setFrontmatterUnitStandard(setFrontmatterServings(raw, 8), "imperial"))
             .toBe("---\nunits: imperial\nservings: 8\n---\n# Cake");
+    });
+});
+
+describe('setFrontmatterLastMade', () => {
+    test('replaces an existing last-made property', () => {
+        const raw = "---\ntitle: Cake\nlast-made: 2026-01-01\n---\n# Cake";
+        expect(setFrontmatterLastMade(raw, "2026-09-29")).toBe("---\ntitle: Cake\nlast-made: 2026-09-29\n---\n# Cake");
+    });
+
+    test('adds last-made when the block has none', () => {
+        const raw = "---\ntitle: Cake\n---\n# Cake";
+        expect(setFrontmatterLastMade(raw, "2026-09-29")).toBe("---\nlast-made: 2026-09-29\ntitle: Cake\n---\n# Cake");
+    });
+
+    test('prepends a frontmatter block when absent', () => {
+        const raw = "# Cake";
+        expect(setFrontmatterLastMade(raw, "2026-09-29")).toBe("---\nlast-made: 2026-09-29\n---\n# Cake");
+    });
+
+    test('leaves last-made lines in the body untouched', () => {
+        const raw = "---\nlast-made: 2026-01-01\n---\nlast-made: 2020-01-01";
+        expect(setFrontmatterLastMade(raw, "2026-09-29")).toBe("---\nlast-made: 2026-09-29\n---\nlast-made: 2020-01-01");
     });
 });

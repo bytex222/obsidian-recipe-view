@@ -75,12 +75,6 @@
 >
 
 <style>
-	.scaled {
-		text-decoration-line: underline;
-		text-decoration-thickness: 1px;
-		text-decoration-color: var(--text-accent);
-		text-underline-offset: 4px;
-	}
 	.clickable {
 		cursor: pointer;
 		background: none;
