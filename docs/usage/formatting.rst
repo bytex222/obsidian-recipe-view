@@ -61,7 +61,7 @@ Recipe details and thumbnail
 ****************************
 Properties defined on the recipe will be displayed below the title.
 
-The first image in your note that is not under a heading is pulled out as a thumbnail.
+If an ``image`` property is set (a local path, ``[[wikilink]]``, or URL), it is used as the thumbnail and any image in the note body is left untouched. Otherwise, the first image in your note that is not under a heading is pulled out as a thumbnail.
 
 Split steps
 ***********

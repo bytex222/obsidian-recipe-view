@@ -2,6 +2,7 @@ import RecipeViewPlugin from "./main";
 import { EditableFileView, Keymap, TFile, WorkspaceLeaf } from "obsidian";
 import RecipeCard from "./RecipeCard.svelte"
 import { parseRecipeMarkdown } from "./parsing";
+import { parseImageProperty } from "./images";
 import { UnitSystem } from "./quantities";
 import store from "./store";
 
@@ -80,7 +81,7 @@ export class RecipeView extends EditableFileView {
         const text = await this.app.vault.cachedRead(this.file!);
         const metadata = await this.app.metadataCache.getFileCache(this.file!);
         const frontmatter = metadata?.frontmatter;
-        const image = frontmatter?.["image"];
+        const parsedImage = parseImageProperty(frontmatter?.["image"]);
 
         // Read base servings and serving type from frontmatter
         const baseServings = typeof frontmatter?.servings === 'number' && frontmatter.servings > 0 ? frontmatter.servings : 1;
@@ -131,18 +132,13 @@ export class RecipeView extends EditableFileView {
                     return { ...current, [key]: unit };
                 });
             },
+            !!parsedImage,
         );
 
-        if (this.plugin.settings.useImageProperty && image) {
-            const wikiLinkMatch = image.match(/^\[\[([^|\]]+?)(?:\|[^#\]]+?)?(?:#[^]]+)?(?:\^[^]]+)?\]\]$/);
-            if (wikiLinkMatch) {
-                const imageFile = this.app.metadataCache.getFirstLinkpathDest(wikiLinkMatch[1], this.file.path);
-                if (imageFile) {
-                    parsedRecipe.thumbnailPath = this.app.vault.getResourcePath(imageFile);
-                }
-            } else {
-                parsedRecipe.thumbnailPath = image;
-            }
+        if (parsedImage) {
+            parsedRecipe.thumbnailPath = parsedImage.kind === "url"
+                ? parsedImage.value
+                : (this.resolveVaultImage(parsedImage.value) ?? parsedImage.value);
         }
         this.content?.$destroy();
         this.contentEl.empty();
@@ -161,5 +157,21 @@ export class RecipeView extends EditableFileView {
         });
 
         return true;
+    }
+
+    /**
+     * Resolve a vault link or path to a browser-usable resource URL, so local
+     * images (not just web URLs) can be shown as the recipe thumbnail. Returns
+     * null when the target cannot be found in the vault.
+     */
+    private resolveVaultImage(target: string): string | null {
+        const linkpath = target.replace(/^\/+/, "").trim();
+        if (!linkpath) return null;
+        const sourcePath = this.file?.path ?? "";
+        const linked = this.app.metadataCache.getFirstLinkpathDest(linkpath, sourcePath);
+        if (linked) return this.app.vault.getResourcePath(linked);
+        const direct = this.app.vault.getAbstractFileByPath(linkpath);
+        if (direct instanceof TFile) return this.app.vault.getResourcePath(direct);
+        return null;
     }
 }

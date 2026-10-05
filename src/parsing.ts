@@ -259,6 +259,7 @@ export function parseRecipeMarkdown(
     onOverrideChange: (key: string, unit: string | null) => void = () => {},
     recipeStandard: UnitSystem = UnitSystem.METRIC,
     onTempOverrideChange: (key: string, unit: string | null) => void = () => {},
+    hasImageProperty = false,
 ) {
     // Create our object to store the result.
     // - When we want to render HTML elements created from rendering the markdown, we need
@@ -343,7 +344,7 @@ export function parseRecipeMarkdown(
 
         // Extract the first image as a thumbnail
         if (
-            !plugin.settings.useImageProperty && 
+            !hasImageProperty && 
             item.getElementsByTagName("IMG").length > 0 &&
             currentSection == 0 &&
             !result.thumbnailPath &&
