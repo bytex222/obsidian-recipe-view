@@ -50,3 +50,31 @@ settings:
   text-decoration: line-through;
   text-decoration-color: inherit;
 }
+
+/* Click to enlarge images (thumbnail and images in the note body). */
+.markdown-rendered img:not(.emoji),
+img.thumbnail {
+  cursor: zoom-in;
+}
+
+.recipe-image-zoom-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-modal, 1000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--size-4-4);
+  background: rgba(0, 0, 0, 0.8);
+  cursor: zoom-out;
+}
+
+.recipe-image-zoom-overlay img {
+  max-width: 95vw;
+  max-height: 95vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--radius-s);
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+}

@@ -3,6 +3,7 @@ import { EditableFileView, Keymap, TFile, WorkspaceLeaf } from "obsidian";
 import RecipeCard from "./RecipeCard.svelte"
 import { parseRecipeMarkdown } from "./parsing";
 import { parseImageProperty } from "./images";
+import { openImageZoom, closeImageZoom } from "./lightbox";
 import { UnitSystem } from "./quantities";
 import store from "./store";
 
@@ -53,6 +54,7 @@ export class RecipeView extends EditableFileView {
             });
         });
         this.containerEl.on('click', 'a.internal-link', (e, el) => {
+            if (e.target instanceof HTMLImageElement) return;
             const inNewLeaf = Keymap.isModEvent(e);
             this.app.workspace.openLinkText(
                 el.getAttr("href")!,
@@ -64,9 +66,17 @@ export class RecipeView extends EditableFileView {
             (this.app as any).internalPlugins.getPluginById('global-search')
                 .instance.openGlobalSearch(`tag:${el.getAttr('href')}`);
         });
+        this.containerEl.on('click', 'img', (e, el) => {
+            const img = el as HTMLImageElement;
+            if (!img.src || img.classList.contains("emoji")) return;
+            e.preventDefault();
+            e.stopPropagation();
+            openImageZoom(img.src);
+        });
     }
 
 	async onClose() {
+		closeImageZoom();
 		this.content?.$destroy();
 	}
 
@@ -78,6 +88,7 @@ export class RecipeView extends EditableFileView {
 
     async renderRecipe(): Promise<boolean> {
         if (!this.file) { return false }
+        closeImageZoom();
         const text = await this.app.vault.cachedRead(this.file!);
         const metadata = await this.app.metadataCache.getFileCache(this.file!);
         const frontmatter = metadata?.frontmatter;
