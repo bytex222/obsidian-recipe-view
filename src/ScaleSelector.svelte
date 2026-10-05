@@ -1,21 +1,10 @@
 <script lang="ts">
 	import Fraction from "fraction.js";
-	import { UnitSystem } from "./quantities";
-	import store from "./store";
 	export let servingsNum = 1;
 	export let baseServings = 1;
 	export let servingType = "Servings";
 	export let scale;
-	export let unitSystem: UnitSystem = UnitSystem.METRIC;
-	export let enabledSystems: UnitSystem[] = [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US];
 	export let onReset: () => void = () => {};
-	export let onResetUnits: () => void = () => {};
-
-	function systemLabel(system: UnitSystem): string {
-		if (system === UnitSystem.METRIC) return 'Metric';
-		if (system === UnitSystem.IMPERIAL) return 'Imperial';
-		return 'US';
-	}
 
 	$: scaleNum = servingsNum / baseServings;
 	$: scale = new Fraction(scaleNum || 1);
@@ -52,11 +41,6 @@
 
 	function focusSelect(e: FocusEvent) {
 		(e.target as HTMLInputElement).select();
-	}
-
-	function setUnitSystem(system: UnitSystem) {
-		unitSystem = system;
-		store.unitSystem.set(system);
 	}
 </script>
 <div class="scale-block">
@@ -99,15 +83,6 @@
 		</div>
 	</div>
 	<button class="reset-default" on:click={onReset}>Default</button>
-</div>
-<div class="unit-system-bar">
-	{#each enabledSystems as system}
-		<button
-			class:active={unitSystem === system}
-			on:click={() => setUnitSystem(system)}
-		>{systemLabel(system)}</button>
-	{/each}
-	<button class="unit-default" on:click={onResetUnits}>Default</button>
 </div>
 <style>
 	.scale-block {
@@ -185,41 +160,6 @@
 		padding: 0 var(--size-4-2);
 	}
 	.reset-default:hover {
-		color: var(--text-normal);
-	}
-	.unit-system-bar {
-		display: flex;
-		justify-content: center;
-		gap: var(--size-4-1);
-		padding: var(--size-4-1) var(--size-4-2);
-		margin-block-end: var(--size-4-4);
-		font-size: var(--font-smaller);
-		background-color: var(--background-secondary);
-		border-radius: var(--radius-s);
-	}
-	.unit-system-bar button {
-		background: none;
-		border: none;
-		cursor: pointer;
-		font-size: var(--font-smaller);
-		padding: 0 var(--size-4-2);
-		border-radius: var(--radius-s);
-		color: var(--text-muted);
-	}
-	.unit-system-bar button.active {
-		background-color: hsla(
-			var(--accent-h),
-			var(--accent-s),
-			var(--accent-l),
-			var(--selected-step-alpha)
-		);
-		color: var(--text-normal);
-	}
-	.unit-default {
-		font-size: var(--font-smallest) !important;
-		margin-inline-start: var(--size-4-1);
-	}
-	.unit-default:hover {
 		color: var(--text-normal);
 	}
 </style>

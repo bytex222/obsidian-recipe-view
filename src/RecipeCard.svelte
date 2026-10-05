@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CachedMetadata, Notice, TFile } from "obsidian";
+	import { CachedMetadata, Menu, Notice, TFile } from "obsidian";
 	import RecipeCardTitleBlock from "./RecipeCardTitleBlock.svelte";
 	import RecipeViewPlugin from "./main";
 	import store from "./store";
@@ -29,14 +29,9 @@
 	export let rawText: string;
 
 	let servingsNum: number = baseServings;
-	let unitSystemForRecipe: UnitSystem = recipeStandard;
-
-	// Keep unitSystemForRecipe in sync with the global store
-	const unsubUnitSystem = store.unitSystem.subscribe((s) => { unitSystemForRecipe = s; });
 
 	onDestroy(() => {
 		unsubPlugin();
-		unsubUnitSystem();
 	});
 
 	// Recipe scaling
@@ -195,6 +190,33 @@
 		store.temperatureOverrides.set({});
 	}
 
+	function systemLabel(system: UnitSystem): string {
+		if (system === UnitSystem.METRIC) return "Metric";
+		if (system === UnitSystem.IMPERIAL) return "Imperial";
+		return "US";
+	}
+
+	export function showUnitMenu(event: MouseEvent) {
+		const menu = new Menu();
+		const current = get(store.unitSystem);
+		for (const system of plugin.settings.enabledSystems) {
+			menu.addItem((item) =>
+				item
+					.setTitle(systemLabel(system))
+					.setChecked(current === system)
+					.onClick(() => store.unitSystem.set(system))
+			);
+		}
+		menu.addSeparator();
+		menu.addItem((item) =>
+			item
+				.setTitle("Reset to default")
+				.setIcon("rotate-ccw")
+				.onClick(() => resetUnitsToDefault())
+		);
+		menu.showAtMouseEvent(event);
+	}
+
 	// Determining the recipe format
 	let containerWidth: number;
 	$: isBelowSingleColumnWidth =
@@ -338,12 +360,9 @@
 				slot="scaleselector"
 				bind:scale={qtyScale}
 				bind:servingsNum
-				bind:unitSystem={unitSystemForRecipe}
 				{baseServings}
 				{servingType}
-				enabledSystems={plugin.settings.enabledSystems}
 				onReset={resetToDefault}
-				onResetUnits={resetUnitsToDefault}
 			/>
 
 			<RecipeCardTitleBlock
@@ -366,12 +385,9 @@
 				slot="scaleselector"
 				bind:scale={qtyScale}
 				bind:servingsNum
-				bind:unitSystem={unitSystemForRecipe}
 				{baseServings}
 				{servingType}
-				enabledSystems={plugin.settings.enabledSystems}
 				onReset={resetToDefault}
-				onResetUnits={resetUnitsToDefault}
 			/>
 
 			<RecipeCardTitleBlock
@@ -391,12 +407,9 @@
 				slot="scaleselector"
 				bind:scale={qtyScale}
 				bind:servingsNum
-				bind:unitSystem={unitSystemForRecipe}
 				{baseServings}
 				{servingType}
-				enabledSystems={plugin.settings.enabledSystems}
 				onReset={resetToDefault}
-				onResetUnits={resetUnitsToDefault}
 			/>
 
 			<RecipeCardTitleBlock

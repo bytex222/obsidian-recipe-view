@@ -36,6 +36,9 @@ export class RecipeView extends EditableFileView {
         this.addAction("bookmark", "Set recipe state as default", () => {
             this.content?.setAsDefault();
         });
+        this.addAction("ruler", "Change unit system", (evt) => {
+            this.content?.showUnitMenu(evt);
+        });
         // These events can be registered directly as they'll be cleaned up
         // when `containerEl` goes out of scope
         this.containerEl.on('mouseover', 'a.internal-link', (e, el) => {
