@@ -81,8 +81,11 @@
 				<button class="step-btn" on:click={incrementScale}>+</button>
 			</div>
 		</div>
+		<div class="scale-row">
+			<span class="row-label"></span>
+			<button class="reset-default" on:click={onReset}>Default</button>
+		</div>
 	</div>
-	<button class="reset-default" on:click={onReset}>Default</button>
 </div>
 <style>
 	.scale-block {
@@ -99,16 +102,16 @@
 		gap: var(--size-4-1);
 	}
 	.scale-rows {
-		display: flex;
-		flex-direction: column;
-		gap: var(--size-4-1);
+		display: grid;
+		grid-template-columns: max-content max-content;
+		justify-content: center;
+		align-items: center;
+		column-gap: var(--size-4-2);
+		row-gap: var(--size-4-1);
 		width: 100%;
 	}
 	.scale-row {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		gap: var(--size-4-2);
+		display: contents;
 	}
 	.row-label {
 		min-width: var(--size-4-16);
@@ -152,6 +155,9 @@
 		border-radius: 0;
 	}
 	.reset-default {
+		width: 100%;
+		box-sizing: border-box;
+		text-align: center;
 		background: none;
 		border: none;
 		color: var(--text-muted);

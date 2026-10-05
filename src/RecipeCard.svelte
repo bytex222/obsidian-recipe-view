@@ -194,7 +194,6 @@
 
 	function resetToDefault() {
 		servingsNum = baseServings;
-		setDisplayMode(defaultUnitsMode());
 	}
 
 	function resetUnitsToDefault() {
