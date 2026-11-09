@@ -10,6 +10,7 @@ import { matchQuantities, matchTemperatures, QtyFormatType, TempUnit, UnitSystem
 import ScaledQuantity from "./ScaledQuantity.svelte";
 import ScaledTemperature from "./ScaledTemperature.svelte";
 import { ComponentType } from "svelte";
+import { HeadingRouter } from "./headings";
 
 
 export interface ParsedRecipeComponent {
@@ -287,12 +288,10 @@ export function parseRecipeMarkdown(
     const radioName = `selectable-steps-${get(store.counter)}`;
     store.counter.update((n) => n + 1);
 
-    const sideColumnRegex = RegExp(plugin.settings.sideColumnRegex, "i");
+    const headingRouter = new HeadingRouter(plugin.settings);
 
     let currentSection = 0;
-    let currentColumn = "mainComponents";
 
-    let sendToSideUntilLevel = 7;
     for (let i = 0; i < result.renderedMarkdownParent.children.length; i++) {
         const item = result.renderedMarkdownParent.children.item(i)!;
 
@@ -304,12 +303,11 @@ export function parseRecipeMarkdown(
                 mainComponents: [],
             });
             currentSection++;
-            currentColumn = "mainComponents"
-            sendToSideUntilLevel = 7;
+            headingRouter.startSection();
             continue; // Don't include the HR to be rendered
         }
 
-        // Headers can change which column to send items to
+        // Headers can change how items are displayed and which column they go to
         if (item.nodeName.match(/H[1-6]/)) {
             const headerLevel = parseInt(item.nodeName.at(1)!);
             if (
@@ -322,18 +320,7 @@ export function parseRecipeMarkdown(
             } else {
                 result.sections[currentSection].containsHeader = true;
             }
-            if (
-                item.textContent?.match(sideColumnRegex)
-            ) {
-                currentColumn = "sideComponents";
-                sendToSideUntilLevel = headerLevel;
-            } else if (
-                currentColumn == "sideComponents" &&
-                headerLevel <= sendToSideUntilLevel
-            ) {
-                currentColumn = "mainComponents";
-                sendToSideUntilLevel = 7;
-            }
+            headingRouter.enterHeading(headerLevel, item.textContent || "");
         }
 
         // To stop margins from not collapsing below the title block,
@@ -356,14 +343,12 @@ export function parseRecipeMarkdown(
             continue; // Don't send to either column
         }
 
-        // If it's an unordered list, make it checkable if either:
-        // 1. it's going to the sidebar, or
-        // 2. we haven't seen a header yet (and then send it there)
-        if (
-            item.nodeName == "UL" &&
-            (currentColumn == "sideComponents" || !result.sections[currentSection].containsHeader)
-        ) {
-            result.sections[currentSection]["sideComponents"].push({
+        const { display, column } = headingRouter.route(item.nodeName);
+        const currentColumn = column == "left" ? "sideComponents" : "mainComponents";
+        const isList = item.nodeName == "UL" || item.nodeName == "OL";
+
+        if (isList && display == "ingredients") {
+            result.sections[currentSection][currentColumn].push({
                 type: CheckableIngredientList,
                 props: { list: item, bullets: plugin.settings.showBulletsTwoColumn },
                 origIndex: i,
@@ -371,8 +356,7 @@ export function parseRecipeMarkdown(
             continue;
         }
 
-        // If we're sending an ordered list to the main column, then make it selectable
-        if (item.nodeName == "OL" && currentColumn == "mainComponents") {
+        if (isList && display == "steps") {
             result.sections[currentSection][currentColumn].push({
                 type: SelectableStepList,
                 props: {
@@ -389,7 +373,6 @@ export function parseRecipeMarkdown(
         if (item.hasClass("callout")) {
             const calloutWrapper = createDiv();
             calloutWrapper.appendChild(item);
-            // @ts-ignore
             result.sections[currentSection][currentColumn].push({
                 type: RecipeLeaf,
                 props: { childNodesOf: calloutWrapper, asTag: "div" },
@@ -402,7 +385,6 @@ export function parseRecipeMarkdown(
         }
 
         // Add current item to current column
-        // @ts-ignore
         result.sections[currentSection][currentColumn].push({
             type: RecipeLeaf,
             props: { childNodesOf: item, asTag: item.nodeName },

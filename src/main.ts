@@ -1,12 +1,13 @@
-import { App, Plugin, PluginSettingTab, Setting, TextComponent, WorkspaceLeaf, addIcon, TFile, FileView } from 'obsidian';
+import { App, Plugin, PluginSettingTab, Setting, TextComponent, WorkspaceLeaf, addIcon, TFile, FileView, debounce } from 'obsidian';
 import { DEFAULT_UNIT, UnitSystem, setUnitConfig, CUP_SPOON_PRESETS } from './quantities';
+import { DEFAULT_HEADING_ROUTING, HeadingRoutingSettings, isValidHeadingRegex, migrateHeadingSettings } from './headings';
 
 import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
+import { getProperty, normalizeKey } from './properties';
 import store from './store';
 import { WHISK_SVG } from './whisk';
 
-interface RecipeViewPluginSettings {
-	sideColumnRegex: string;
+interface RecipeViewPluginSettings extends HeadingRoutingSettings {
 	unitRegex: string;
 	treatH1AsFilename: boolean;
 	renderUnicodeFractions: boolean;
@@ -26,14 +27,39 @@ interface RecipeViewPluginSettings {
 
 const ALL_SYSTEMS = [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US];
 
+type HeadingRegexKey =
+	| 'ingredientHeadingRegex'
+	| 'stepHeadingRegex'
+	| 'leftColumnHeadingRegex'
+	| 'rightColumnHeadingRegex';
+
+type UncategorizedKey =
+	| 'beforeHeadingDisplay'
+	| 'beforeHeadingColumn'
+	| 'unmatchedHeadingDisplay'
+	| 'unmatchedHeadingColumn';
+
+const UNCATEGORIZED_DISPLAY_OPTIONS = {
+	auto: 'Detect from list type',
+	text: 'Plain content',
+	ingredients: 'Ingredients',
+	steps: 'Steps',
+};
+
+const UNCATEGORIZED_COLUMN_OPTIONS = {
+	auto: 'Automatic',
+	left: 'Left',
+	right: 'Right',
+};
+
 export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
-	sideColumnRegex: 'Ingredients|Nutrition',
+	...DEFAULT_HEADING_ROUTING,
 	unitRegex: DEFAULT_UNIT,
 	treatH1AsFilename: false,
 	renderUnicodeFractions: true,
 	singleColumnMaxWidth: 600,
 	showBulletsTwoColumn: false,
-	hiddenTags: [],
+	hiddenTags: ["servings", "serving-type", "units", "image", "cssclasses"],
 	unitSystem: UnitSystem.METRIC,
 	enabledSystems: [...ALL_SYSTEMS],
 	preserveOriginalUnits: true,
@@ -96,9 +122,11 @@ export default class RecipeViewPlugin extends Plugin {
 		
 		if (file instanceof TFile) {
 			const fileCache = this.app.metadataCache.getFileCache(file);
-			const tags = fileCache?.frontmatter?.tags;
+			const tagsValue = getProperty(fileCache?.frontmatter, "tags");
+			const tags = Array.isArray(tagsValue) ? tagsValue : [tagsValue];
+			const wanted = normalizeKey(this.settings.tag);
 
-			if (Array.isArray(tags) && (tags as string[]).some((tag: string) => tag === this.settings.tag)) {
+			if (wanted && tags.some((tag) => normalizeKey(tag) === wanted)) {
 				this.setRecipeView(leaf!);
 			}
 		}
@@ -145,7 +173,7 @@ export default class RecipeViewPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, migrateHeadingSettings(await this.loadData()));
 		// Guarantee at least one valid enabled system for the conversion engine.
 		const valid = this.settings.enabledSystems?.filter((s) => ALL_SYSTEMS.includes(s));
 		this.settings.enabledSystems = valid && valid.length > 0 ? valid : [UnitSystem.METRIC];
@@ -173,9 +201,52 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 	private tbspInput: TextComponent | null = null;
 	private tspInput: TextComponent | null = null;
 
+	private rerenderRecipes = debounce(() => {
+		this.app.workspace.getLeavesOfType(VIEW_TYPE_RECIPE).forEach((leaf) => {
+			(leaf.view as RecipeView)?.renderRecipe();
+		});
+	}, 400, true);
+
 	constructor(app: App, plugin: RecipeViewPlugin) {
 		super(app, plugin);
 		this.plugin = plugin;
+	}
+
+	private addHeadingRegexSetting(containerEl: HTMLElement, name: string, desc: string, key: HeadingRegexKey) {
+		const describe = (value: string) =>
+			isValidHeadingRegex(value) ? desc : 'Invalid regular expression. This rule is ignored until it is fixed.';
+		const setting = new Setting(containerEl)
+			.setName(name)
+			.setDesc(describe(this.plugin.settings[key]));
+		setting.addText(text => text
+			.setPlaceholder(DEFAULT_SETTINGS[key])
+			.setValue(this.plugin.settings[key])
+			.onChange(async (value) => {
+				this.plugin.settings[key] = value;
+				setting.setDesc(describe(value));
+				await this.plugin.saveSettings();
+				this.rerenderRecipes();
+			}));
+	}
+
+	private addUncategorizedSetting<K extends UncategorizedKey>(
+		containerEl: HTMLElement,
+		name: string,
+		desc: string,
+		key: K,
+		options: Record<string, string>,
+	) {
+		new Setting(containerEl)
+			.setName(name)
+			.setDesc(desc)
+			.addDropdown(dropdown => dropdown
+				.addOptions(options)
+				.setValue(this.plugin.settings[key])
+				.onChange(async (value) => {
+					this.plugin.settings[key] = value as RecipeViewPluginSettings[K];
+					await this.plugin.saveSettings();
+					this.rerenderRecipes();
+				}));
 	}
 
 	systemLabel(system: UnitSystem): string {
@@ -205,16 +276,46 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 			.setName("Recipe parsing")
 			.setHeading()
 
+		this.addHeadingRegexSetting(containerEl, 'Ingredient headings',
+			'A regular expression for headings whose lists show as checkable ingredients. Takes priority over step headings.',
+			'ingredientHeadingRegex');
+		this.addHeadingRegexSetting(containerEl, 'Step headings',
+			'A regular expression for headings whose lists show as selectable steps.',
+			'stepHeadingRegex');
+		this.addHeadingRegexSetting(containerEl, 'Left column headings',
+			'A regular expression for headings whose sections show in the left column. Takes priority over right column headings.',
+			'leftColumnHeadingRegex');
+		this.addHeadingRegexSetting(containerEl, 'Right column headings',
+			'A regular expression for headings whose sections show in the right column.',
+			'rightColumnHeadingRegex');
+
 		new Setting(containerEl)
-			.setName('Side column regex')
-			.setDesc('A regular expression for headings of sections to pull to the side column')
-			.addText(text => text
-				.setPlaceholder('Ingredients|Nutrition')
-				.setValue(this.plugin.settings!.sideColumnRegex)
-				.onChange(async (value) => {
-					this.plugin.settings!.sideColumnRegex = value;
-					await this.plugin.saveSettings();
-				}));
+			.setName('Content before any heading')
+			.setDesc('How to show content above the first heading of a section. "Detect from list type" shows bullets as ingredients and numbers as steps.')
+			.setHeading()
+
+		this.addUncategorizedSetting(containerEl, 'Display',
+			'Used when no heading applies.',
+			'beforeHeadingDisplay', UNCATEGORIZED_DISPLAY_OPTIONS);
+		this.addUncategorizedSetting(containerEl, 'Column',
+			'"Automatic" puts ingredients on the left and everything else on the right.',
+			'beforeHeadingColumn', UNCATEGORIZED_COLUMN_OPTIONS);
+
+		new Setting(containerEl)
+			.setName('Content under other headings')
+			.setDesc('How to show content under headings that do not match the rules above, such as "Notes" if it is not listed.')
+			.setHeading()
+
+		this.addUncategorizedSetting(containerEl, 'Display',
+			'Used when a heading matches neither the ingredient nor step headings.',
+			'unmatchedHeadingDisplay', UNCATEGORIZED_DISPLAY_OPTIONS);
+		this.addUncategorizedSetting(containerEl, 'Column',
+			'Used when a heading matches neither column. "Automatic" puts ingredients on the left and everything else on the right.',
+			'unmatchedHeadingColumn', UNCATEGORIZED_COLUMN_OPTIONS);
+
+		new Setting(containerEl)
+			.setName('Quantities and temperatures')
+			.setHeading()
 
 		new Setting(containerEl)
 			.setName('Units regex')
@@ -385,8 +486,8 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				}));
 
 		new Setting(containerEl)
-		.setName("Hidden Tags")
-		.setDesc("Tags that will be hidden from the recipe card.")
+			.setName("Hidden Tags")
+			.setDesc("Properties and tags that will be hidden from the recipe card. Spaces, dashes and underscores are ignored, as is capitalisation.")
 		.addTextArea(text => text
 			.setValue(this.plugin.settings!.hiddenTags.join("\n"))
 			.onChange(async (value) => {
@@ -418,7 +519,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 		
 		new Setting(containerEl)
 			.setName('Recipe tag')
-			.setDesc('The tag for recipes to set the view automatically.')
+			.setDesc('The tag for recipes to set the view automatically. Spaces, dashes and underscores are ignored, as is capitalisation.')
 			.addText((text) =>
 				text
 					.setPlaceholder('Enter a tag, e.g., recipe')

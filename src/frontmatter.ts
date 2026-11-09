@@ -1,6 +1,4 @@
-function escapeRegExp(str: string): string {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+import { normalizeKey } from "./properties";
 
 /**
  * Set a `key: value` property in a markdown note's frontmatter block, preserving
@@ -9,7 +7,8 @@ function escapeRegExp(str: string): string {
  * Only the leading `---\n ... \n---` block is considered; matching lines
  * elsewhere in the body are left untouched. If the note has no frontmatter
  * block, one is prepended. Any existing value is overwritten (multi-line list
- * values are collapsed). The key is matched case-insensitively.
+ * values are collapsed). The key is matched ignoring case and spaces, dashes
+ * or underscores, so `serving-type` also overwrites `serving_type`.
  */
 function setFrontmatterKey(text: string, key: string, value: string | number): string {
     if (!/^---\r?\n/.test(text)) {
@@ -31,21 +30,22 @@ function setFrontmatterKey(text: string, key: string, value: string | number): s
         return `---\n${key}: ${value}\n---\n${text}`;
     }
 
-    const keyPattern = new RegExp(`^\\s*${escapeRegExp(key)}\\s*:`, "i");
-    const replacePattern = new RegExp(`^(\\s*${escapeRegExp(key)}\\s*:).*$`, "i");
+    const target = normalizeKey(key);
     let replaced = false;
     for (let i = 1; i < end; i++) {
         const line = lines[i].replace(/\r$/, "");
-        if (keyPattern.test(line)) {
-            lines[i] = line.replace(replacePattern, `$1 ${value}`) + (/\r$/.test(lines[i]) ? "\r" : "");
-            // Drop continuation lines of a multi-line value (indented list items).
-            while (i + 1 < end && /^\s+\S/.test(lines[i + 1])) {
-                lines.splice(i + 1, 1);
-                end--;
-            }
-            replaced = true;
-            break;
+        const colon = line.indexOf(":");
+        if (colon === -1) continue;
+        if (normalizeKey(line.slice(0, colon)) !== target) continue;
+        const crlf = /\r$/.test(lines[i]) ? "\r" : "";
+        lines[i] = line.slice(0, colon + 1) + " " + value + crlf;
+        // Drop continuation lines of a multi-line value (indented list items).
+        while (i + 1 < end && /^\s+\S/.test(lines[i + 1])) {
+            lines.splice(i + 1, 1);
+            end--;
         }
+        replaced = true;
+        break;
     }
     if (!replaced) {
         const crlf = /\r$/.test(lines[1] ?? "");

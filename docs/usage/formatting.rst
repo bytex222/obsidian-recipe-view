@@ -41,11 +41,26 @@ Feel free to adapt the suggested format however you like, and if there's a certa
 
 Side column sections
 ********************
-Configure in the plugin settings which sections you want to be pulled into the side column, based on their headings – the default is ``Ingredients|Nutrition``. If there are no sections in a given document to be displayed in the side column, then the recipe will simply be displayed in a single column. 
+Four settings under *Recipe parsing* decide what happens to a section based on its heading. Each is a case-insensitive regular expression, and a blank one matches nothing:
+
+* **Ingredient headings** (default ``Ingredients|Nutrition``): lists become checkable ingredient lists.
+* **Step headings** (default ``Directions|Instructions|Method|Steps|Preparation``): lists become selectable step lists.
+* **Left column headings** (default ``Ingredients|Nutrition``): the section goes in the left column.
+* **Right column headings** (default ``Directions|Instructions|Method|Steps|Preparation|Notes``): the section goes in the right column.
+
+How a section displays and where it goes are matched separately, so a heading can match one of each. A heading's rules last until the next heading of the same or a higher level, and subheadings inherit anything they don't match themselves. If there is nothing to show in one of the columns, or the card is narrow, the recipe is displayed in a single column.
+
+Uncategorized content
+*********************
+Content that no heading rule applies to is controlled by two groups of settings, each with a display and a column option: *Content before any heading* and *Content under other headings*.
+
+For display, *Detect from list type* shows bulleted lists as ingredients and numbered lists as steps, and *Plain content* leaves lists as they are written. For column, *Automatic* puts ingredients on the left and everything else on the right.
+
+By default, lists before any heading are detected from their list type (excluding a H1 heading if the H1-as-titles option is enabled), and lists under other headings are plain content.
 
 Checkable ingredient lists
 **************************
-Any bulleted lists in the side column *or* that appear before any heading (excluding a H1 heading if the H1-as-titles option is enabled) will be converted into checkable ingredient lists – just click items to cross them out.
+Lists shown as ingredients can be checked off – just click items to cross them out.
 
 After focusing an ingredient (e.g. by clicking, tabbing) you can also use Tab and Shift+Tab to change the highlighted ingredient and Space to toggle crossing it out.
 
@@ -53,13 +68,15 @@ Click or tab elsewhere to stop highlighting the last-changed ingredient.
 
 Selectable step lists
 *********************
-Any numbered lists in the main column will let you click on a step to highlight it. Click a different step to move the highlight. Only a single step can be highlighted at a time in a whole recipe.
+Lists shown as steps let you click on a step to highlight it. Click a different step to move the highlight. Only a single step can be highlighted at a time in a whole recipe.
 
 After focusing a step (e.g. by clicking, tabbing) you can also use the arrow keys to move the selected step.
 
 Recipe details and thumbnail
 ****************************
 Properties defined on the recipe will be displayed below the title.
+
+Property names are matched ignoring capitalisation and any spaces, dashes or underscores, so ``serving-type``, ``serving_type``, ``Serving Type`` and ``ServingType`` are treated the same. Tags are displayed as plain title-cased words separated by spaces with no ``#``, so ``word1-word2-word3`` and ``Word1Word2Word3`` both display as ``Word1 Word2 Word3``. The configured recipe tag and hidden tags are matched with the same flexible rules.
 
 If an ``image`` property is set (a local path, ``[[wikilink]]``, or URL), it is used as the thumbnail and any image in the note body is left untouched. Otherwise, the first image in your note that is not under a heading is pulled out as a thumbnail.
 

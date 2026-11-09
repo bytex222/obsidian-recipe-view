@@ -2,6 +2,7 @@
 	import { MarkdownRenderer, TFile } from "obsidian";
 	import { RecipeView } from "./recipe-view";
 	import RecipeViewPlugin from "./main";
+	import { formatPropertyLabel, normalizeKey } from "./properties";
 
 	export let thumbnailPath: string | undefined;
 	export let title: string;
@@ -11,7 +12,18 @@
 	export let file: TFile;
 	export let view: RecipeView;
 
+	function isHidden(name: string): boolean {
+		return app.settings.hiddenTags
+			.filter((hidden) => hidden.trim() !== "")
+			.some((hidden) => normalizeKey(hidden) === normalizeKey(name));
+	}
+
 	function formatFrontmatterValue(key: string, value: any) {
+		// A hidden property key hides the whole entry.
+		if (isHidden(key)) {
+			return undefined;
+		}
+
 		// See if it's a URL
 		try {
 			let url = new URL(value);
@@ -24,13 +36,20 @@
 		}
 
 		// See if it's tags
-		if (key == "tags") {
-			return value
-				.map((tag: string) => {
+		if (normalizeKey(key) === "tags") {
+			const list = Array.isArray(value) ? value : [value];
+			const shown = list
+				.filter((tag) => tag !== null && tag !== undefined && String(tag).trim() !== "")
+				.filter((tag) => !isHidden(String(tag)));
+			if (shown.length === 0) {
+				return undefined;
+			}
+			return shown
+				.map((tag) => {
 					let a = createEl("a", {
 						cls: "tag",
 						href: "#" + tag,
-						text: "#" + tag,
+						text: formatPropertyLabel(tag),
 					});
 					a.setAttribute("target", "_blank");
 					a.setAttribute("rel", "noopener");
@@ -40,9 +59,6 @@
 		}
 
 		if (value !== null) {
-			if (app.settings.hiddenTags.contains(key)) {
-				return undefined;
-			}
 			const markdownContainer = createSpan();
 			MarkdownRenderer.render(
 				app.app,

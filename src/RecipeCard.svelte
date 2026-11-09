@@ -15,6 +15,7 @@
 	import { UnitSystem, bakeScaledQuantities, bakeScaledTemperatures, getUnitSystem, resolveDisplayTarget } from "./quantities";
 	import type { DisplayMode } from "./quantities";
 	import { setFrontmatterServings, setFrontmatterUnitStandard, setFrontmatterLastMade } from "./frontmatter";
+	import { getProperty } from "./properties";
 
 	let plugin: RecipeViewPlugin;
 	const unsubPlugin = store.plugin.subscribe((p) => (plugin = p));
@@ -279,6 +280,7 @@
 	// Titleblock variables
 	$: title = parsedRecipe.title ? parsedRecipe.title : file.basename;
 	$: frontmatter = metadata?.frontmatter || {};
+	$: cssClasses = (getProperty(frontmatter, "cssclasses") as string[] | undefined)?.join(" ");
 
 	// DOM searching and manipulating keyboard shortcuts
 	let container: HTMLDivElement;
@@ -384,7 +386,7 @@
 
 <!-- svelte-ignore a11y-no-noninteractive-element-interactions -->
 <div
-	class={frontmatter?.cssclasses?.join(" ")}
+	class={cssClasses}
 	class:container={true}
 	class:markdown-rendered={true}
 	bind:clientWidth={containerWidth}

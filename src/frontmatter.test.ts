@@ -12,6 +12,11 @@ describe('setFrontmatterServings', () => {
         expect(setFrontmatterServings(raw, 6)).toBe("---\nServings: 6\n---\n# Cake");
     });
 
+    test('does not confuse a different key that normalises differently', () => {
+        const raw = "---\nServing Type: Cookies\nservings: 4\n---\n# Cake";
+        expect(setFrontmatterServings(raw, 6)).toBe("---\nServing Type: Cookies\nservings: 6\n---\n# Cake");
+    });
+
     test('prepends a frontmatter block when absent', () => {
         const raw = "# Cake\n100 g sugar";
         expect(setFrontmatterServings(raw, 4)).toBe("---\nservings: 4\n---\n# Cake\n100 g sugar");
@@ -100,5 +105,14 @@ describe('setFrontmatterLastMade', () => {
     test('leaves last-made lines in the body untouched', () => {
         const raw = "---\nlast-made: 2026-01-01\n---\nlast-made: 2020-01-01";
         expect(setFrontmatterLastMade(raw, "2026-09-29")).toBe("---\nlast-made: 2026-09-29\n---\nlast-made: 2020-01-01");
+    });
+
+    test('matches keys written with spaces, underscores or no separators', () => {
+        expect(setFrontmatterLastMade("---\nlast_made: 2026-01-01\n---\n# Cake", "2026-09-29"))
+            .toBe("---\nlast_made: 2026-09-29\n---\n# Cake");
+        expect(setFrontmatterLastMade("---\nLast Made: 2026-01-01\n---\n# Cake", "2026-09-29"))
+            .toBe("---\nLast Made: 2026-09-29\n---\n# Cake");
+        expect(setFrontmatterLastMade("---\nLASTMADE: 2026-01-01\n---\n# Cake", "2026-09-29"))
+            .toBe("---\nLASTMADE: 2026-09-29\n---\n# Cake");
     });
 });

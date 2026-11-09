@@ -14,7 +14,9 @@ Optionally include these properties at the top of the note inside a `---` block.
 - `serving-type`: the label shown next to the servings control (e.g. `Servings`, `Biscuits`, `Cocktails`).
 - `units`: the note's native measurement system — `metric`, `imperial`, `imperial_us`, or `mixed` (for notes that deliberately use a mix of units). This is required for unit conversion to work correctly.
 - `image`: a path, `[[wikilink]]`, or URL to a thumbnail image. When set it is used as the card thumbnail; otherwise the first image in the note is used automatically.
-- `tags`: if the plugin is configured with a recipe tag, include it here so the note opens in the recipe card automatically.
+- `tags`: if the plugin is configured with a recipe tag, include it here so the note opens in the recipe card automatically. Tags are shown on the card as plain title-cased words separated by spaces (e.g. `word1-word2-word3` or `Word1Word2Word3` both display as `Word1 Word2 Word3`).
+
+Property names are matched ignoring case and any spaces, dashes or underscores, so `serving-type`, `serving_type`, `Serving Type` and `ServingType` are equivalent. The same applies when matching the configured recipe tag and hidden tags.
 
 Example:
 
@@ -37,7 +39,7 @@ tags:
 
 ### Ingredients
 
-Put ingredients under a `## Ingredients` heading, as a bulleted list — one ingredient per bullet, with the quantity and unit at the start of each line. This heading matches the plugin's default side-column regex, so the list becomes a checkable ingredient list in the side column.
+Put ingredients under a `## Ingredients` heading, as a bulleted list — one ingredient per bullet, with the quantity and unit at the start of each line. This heading matches the plugin's default ingredient and left-column heading settings, so the list becomes a checkable ingredient list in the left column.
 
 ```markdown
 ## Ingredients
@@ -48,7 +50,7 @@ Put ingredients under a `## Ingredients` heading, as a bulleted list — one ing
 
 ### Directions
 
-Put the method under a `## Directions` heading, as a numbered list (`1.`, `2.`, …). Each step becomes a selectable step on the card.
+Put the method under a `## Directions` heading, as a numbered list (`1.`, `2.`, …). This heading matches the plugin's default step heading setting, so each step becomes a selectable step on the card. Numbered lists under other headings stay plain by default.
 
 ```markdown
 ## Directions

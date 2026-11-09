@@ -5,6 +5,7 @@ import { parseRecipeMarkdown } from "./parsing";
 import { parseImageProperty } from "./images";
 import { openImageZoom, closeImageZoom } from "./lightbox";
 import { UnitSystem } from "./quantities";
+import { getProperty, normalizeKey } from "./properties";
 import store from "./store";
 
 export const VIEW_TYPE_RECIPE = "recipe-view";
@@ -92,22 +93,27 @@ export class RecipeView extends EditableFileView {
         const text = await this.app.vault.cachedRead(this.file!);
         const metadata = await this.app.metadataCache.getFileCache(this.file!);
         const frontmatter = metadata?.frontmatter;
-        const parsedImage = parseImageProperty(frontmatter?.["image"]);
+        const parsedImage = parseImageProperty(getProperty(frontmatter, "image"));
 
-        // Read base servings and serving type from frontmatter
-        const baseServings = typeof frontmatter?.servings === 'number' && frontmatter.servings > 0 ? frontmatter.servings : 1;
-        const servingType = typeof frontmatter?.['serving-type'] === 'string' ? frontmatter['serving-type'] : 'Servings';
+        // Read base servings and serving type from frontmatter. Property keys
+        // are matched ignoring separators and case (e.g. `serving-type`,
+        // `serving_type`, `Serving Type`).
+        const servingsValue = getProperty(frontmatter, "servings");
+        const baseServings = typeof servingsValue === 'number' && servingsValue > 0 ? servingsValue : 1;
+        const servingTypeValue = getProperty(frontmatter, "serving-type");
+        const servingType = typeof servingTypeValue === 'string' ? servingTypeValue : 'Servings';
 
         // The recipe's unit standard: frontmatter `units:` is authoritative,
         // falling back to the global setting. The standard is then resolved to
         // one of the enabled systems (falling back to the first enabled one).
-        const unitsProperty = typeof frontmatter?.units === 'string' ? frontmatter.units.toLowerCase() : '';
+        const unitsValue = getProperty(frontmatter, "units");
+        const unitsProperty = typeof unitsValue === 'string' ? normalizeKey(unitsValue) : '';
         let recipeStandard: UnitSystem;
         if (unitsProperty === 'imperial') {
             recipeStandard = UnitSystem.IMPERIAL;
         } else if (unitsProperty === 'metric') {
             recipeStandard = UnitSystem.METRIC;
-        } else if (['imperial us', 'imperial_us', 'us imperial', 'imperialus', 'us'].includes(unitsProperty)) {
+        } else if (['imperialus', 'usimperial', 'us'].includes(unitsProperty)) {
             recipeStandard = UnitSystem.IMPERIAL_US;
         } else {
             recipeStandard = this.plugin.settings.unitSystem;
