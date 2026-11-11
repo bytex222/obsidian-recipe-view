@@ -280,12 +280,13 @@ export function resolveDisplayTarget(
  * and need no qualifier; imperial-family units carry a "Imperial"/"US" suffix so
  * the UK and US entries in the rotation can be told apart.
  */
-export function displayLabel(d: DisplayUnit): string {
-    if (["cups", "tbsp", "tsp"].includes(d.unit)) return d.unit;
-    if (d.asWritten) return d.unit;
-    if (d.standard === UnitSystem.IMPERIAL) return `${d.unit} (Imperial)`;
-    if (d.standard === UnitSystem.IMPERIAL_US) return `${d.unit} (US)`;
-    return d.unit;
+export function displayLabel(d: DisplayUnit, quantity?: Fraction): string {
+    const unit = quantity ? pluralizeUnit(d.unit, quantity) : d.unit;
+    if (["cups", "tbsp", "tsp"].includes(d.unit)) return unit;
+    if (d.asWritten) return unit;
+    if (d.standard === UnitSystem.IMPERIAL) return `${unit} (Imperial)`;
+    if (d.standard === UnitSystem.IMPERIAL_US) return `${unit} (US)`;
+    return unit;
 }
 
 export function getUnitSystem(unit: string): UnitSystem | null {
@@ -473,14 +474,47 @@ function formatDecimal(value: Fraction): string {
  * applied to the original value once rather than compounding through scaling.
  */
 export function formatQuantity(value: Fraction, format: QtyFormatType, scale: Fraction, unicodeFractions: boolean) {
-    const snapped = snapToNiceFraction(value);
-    const base = snapped ?? new Fraction(Math.round(value.valueOf() * 1000), 1000);
-    const scaled = base.mul(scale);
-    const display = snapToNiceFraction(scaled);
+    const { display, scaled } = scaleForDisplay(value, scale);
     if (display !== null) {
         return unicodeFractions ? reUnicodeFractions(display.toFraction(true)) : display.toFraction(true);
     }
     return formatDecimal(scaled);
+}
+
+function scaleForDisplay(value: Fraction, scale: Fraction): { display: Fraction | null; scaled: Fraction } {
+    const snapped = snapToNiceFraction(value);
+    const base = snapped ?? new Fraction(Math.round(value.valueOf() * 1000), 1000);
+    const scaled = base.mul(scale);
+    return { display: snapToNiceFraction(scaled), scaled };
+}
+
+/**
+ * The value {@link formatQuantity} displays, as a Fraction: snapped to a nice
+ * fraction when close, otherwise rounded to 3 decimal places. Use it to decide
+ * the grammatical number of the unit shown next to the quantity.
+ */
+export function displayedValue(value: Fraction, scale: Fraction): Fraction {
+    const { display, scaled } = scaleForDisplay(value, scale);
+    return display ?? new Fraction(Math.round(scaled.valueOf() * 1000), 1000);
+}
+
+/** Unit words that take a plural "s". Abbreviations (tbsp, g, oz, mL…) never do. */
+const COUNTABLE_UNIT = /^(.*(?:cup|stick|tablespoon|teaspoon|gram|ounce|pound|lit(?:re|er)))s?$/i;
+
+/**
+ * Give a unit the grammatical number that matches `quantity`: singular for
+ * amounts greater than 0 and at most 1 ("1 cup", "1/2 cup"), plural otherwise
+ * ("2 cups", "1 1/2 sticks"). Works on both canonical units and units as
+ * written in the note; abbreviations and unknown units are returned unchanged.
+ */
+export function pluralizeUnit(unit: string, quantity: Fraction): string {
+    const m = unit.match(COUNTABLE_UNIT);
+    if (!m) return unit;
+    const stem = m[1];
+    const abs = quantity.abs();
+    const singular = !abs.equals(0) && abs.compare(1) <= 0;
+    if (singular) return stem;
+    return stem + (/[A-Z]$/.test(stem) ? "S" : "s");
 }
 
 export interface BakeableQuantity {
@@ -570,7 +604,9 @@ export function bakeScaledQuantities(
         const displayFormat = converted ? converted.format : qty.format;
         const displayUnitOut = converted ? target.unit : qty.unit;
         const scaledText = formatQuantity(displayValue, displayFormat, scale, unicodeFractions);
-        const newText = displayUnitOut ? `${scaledText} ${displayUnitOut}` : scaledText;
+        const newText = displayUnitOut
+            ? `${scaledText} ${pluralizeUnit(displayUnitOut, displayedValue(displayValue, scale))}`
+            : scaledText;
 
         // Try to associate with a raw match first (exact matchQuantities tokenisation).
         let match: { index: number; length: number } | null = null;

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy } from "svelte";
-	import { QtyFormatType, formatQuantity, convertUnitTo, getAlternates, resolveDisplayTarget, canonicalUnit, unitDimension, displayKey, parseUnitKey, displayLabel, UnitSystem } from "./quantities";
+	import { QtyFormatType, formatQuantity, displayedValue, convertUnitTo, getAlternates, resolveDisplayTarget, canonicalUnit, unitDimension, displayKey, parseUnitKey, displayLabel, UnitSystem } from "./quantities";
 	import type { DisplayMode } from "./quantities";
 	import Fraction from "fraction.js";
 	import store from "./store";
@@ -73,7 +73,7 @@
 			class:overridden={localOverride !== null}
 			on:click={toggleUnit}
 			disabled={!canToggle}
-		>{displayLabel(display)}</button>{/if}</span
+		>{displayLabel(display, displayedValue(displayValue, scale))}</button>{/if}</span
 >
 
 <style>

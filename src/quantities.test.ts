@@ -1,6 +1,6 @@
 import { describe, expect, beforeEach, test } from '@jest/globals';
 import Fraction from "fraction.js";
-import { reUnicodeFractions, matchQuantities, QtyFormatType, formatQuantity, DEFAULT_UNIT, getUnitSystem, convertUnit, convertUnitTo, getAlternates, getDefaultDisplay, resolveDisplayTarget, displayKey, displayLabel, UnitSystem, bakeScaledQuantities, normToRawMap, setUnitConfig, CUP_SPOON_PRESETS } from './quantities'
+import { reUnicodeFractions, matchQuantities, QtyFormatType, formatQuantity, DEFAULT_UNIT, getUnitSystem, convertUnit, convertUnitTo, getAlternates, getDefaultDisplay, resolveDisplayTarget, displayKey, displayLabel, pluralizeUnit, displayedValue, UnitSystem, bakeScaledQuantities, normToRawMap, setUnitConfig, CUP_SPOON_PRESETS } from './quantities'
 
 beforeEach(() => {
     setUnitConfig({
@@ -666,7 +666,7 @@ describe('baking scaled quantities into markdown', () => {
             matchText: "1 cup",
         }];
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction("2"), false, UnitSystem.METRIC, quantities);
-        expect(result.text).toBe("2 cup milk");
+        expect(result.text).toBe("2 cups milk");
     });
     test('applies a per-ingredient unit override', () => {
         const raw = "100 g sugar";
@@ -714,7 +714,7 @@ describe('baking scaled quantities into markdown', () => {
             matchText: "1 cup",
         }];
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(1), false, UnitSystem.IMPERIAL, quantities, UnitSystem.METRIC);
-        expect(result.text).toBe("1 cups milk");
+        expect(result.text).toBe("1 cup milk");
     });
     test('leaves text unchanged when no quantities were parsed', () => {
         const raw = "100 g sugar";
@@ -887,5 +887,52 @@ describe('as-written (mixed) display', () => {
         ];
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction("1"), false, UnitSystem.METRIC, quantities, UnitSystem.METRIC);
         expect(result.text).toBe("200 mL milk\n226.796 g chocolate");
+    });
+});
+describe('pluralizeUnit', () => {
+    test('singular for amounts up to 1, plural above', () => {
+        expect(pluralizeUnit("cups", new Fraction(1))).toBe("cup");
+        expect(pluralizeUnit("cups", new Fraction(1, 2))).toBe("cup");
+        expect(pluralizeUnit("cups", new Fraction(3, 2))).toBe("cups");
+        expect(pluralizeUnit("stick", new Fraction(2))).toBe("sticks");
+        expect(pluralizeUnit("stick", new Fraction(1))).toBe("stick");
+        expect(pluralizeUnit("cup", new Fraction(0))).toBe("cups");
+    });
+    test('handles units as written in the note', () => {
+        expect(pluralizeUnit("tablespoon", new Fraction(2))).toBe("tablespoons");
+        expect(pluralizeUnit("Teaspoons", new Fraction(1))).toBe("Teaspoon");
+        expect(pluralizeUnit("kilograms", new Fraction(1))).toBe("kilogram");
+        expect(pluralizeUnit("fluid ounce", new Fraction(4))).toBe("fluid ounces");
+        expect(pluralizeUnit("millilitre", new Fraction(250))).toBe("millilitres");
+        expect(pluralizeUnit("CUP", new Fraction(2))).toBe("CUPS");
+    });
+    test('leaves abbreviations and unknown units unchanged', () => {
+        for (const u of ["tbsp", "tsp", "mL", "L", "g", "kg", "oz", "fl oz", "lb", "cloves"]) {
+            expect(pluralizeUnit(u, new Fraction(1))).toBe(u);
+            expect(pluralizeUnit(u, new Fraction(3))).toBe(u);
+        }
+    });
+    test('displayLabel pluralises using the displayed quantity', () => {
+        expect(displayLabel({ unit: "cups", standard: UnitSystem.METRIC }, new Fraction(1))).toBe("cup");
+        expect(displayLabel({ unit: "stick", standard: UnitSystem.IMPERIAL }, new Fraction(2))).toBe("sticks (Imperial)");
+    });
+    test('displayedValue reflects scaling and rounding', () => {
+        expect(displayedValue(new Fraction(1, 2), new Fraction(2)).equals(1)).toBe(true);
+        expect(displayedValue(new Fraction(1), new Fraction(3, 2)).equals(new Fraction(3, 2))).toBe(true);
+    });
+});
+
+describe('bake pluralisation', () => {
+    test('scaling an as-written unit up pluralises it', () => {
+        const raw = "1 cup milk";
+        const quantities = [{ value: new Fraction(1), format: QtyFormatType.FRACTION, unit: "cup", unitOverride: null, matchText: "1 cup" }];
+        const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(2), false, "mixed", quantities, UnitSystem.METRIC);
+        expect(result.text).toBe("2 cups milk");
+    });
+    test('scaling down singularises it', () => {
+        const raw = "2 sticks butter";
+        const quantities = [{ value: new Fraction(2), format: QtyFormatType.FRACTION, unit: "sticks", unitOverride: null, matchText: "2 sticks" }];
+        const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(1, 2), false, "mixed", quantities, UnitSystem.IMPERIAL);
+        expect(result.text).toBe("1 stick butter");
     });
 });
