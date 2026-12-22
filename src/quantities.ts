@@ -396,6 +396,22 @@ function quantityStringsToValue(str: string, unit?: string) {
 }
 
 /**
+ * Whether `source` can be used as the units regex. It is combined with other
+ * patterns under the `u` flag, so it must compile there, and it must not match
+ * the empty string (that would turn every number into a quantity with a unit).
+ */
+export function isValidUnitRegex(source: string): boolean {
+	if (!source.trim()) return false;
+	try {
+		if (new RegExp("^(?:" + source + ")$", "iu").test("")) return false;
+		matchQuantities("1 x", source);
+		return true;
+	} catch (e) {
+		return false;
+	}
+}
+
+/**
  * Match all of the quantities present in a string, and return an array of objects
  * describing them.
  * 

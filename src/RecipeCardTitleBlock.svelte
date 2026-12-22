@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { MarkdownRenderer, TFile } from "obsidian";
-	import { RecipeView } from "./recipe-view";
+	import { Component, MarkdownRenderer, TFile } from "obsidian";
 	import RecipeViewPlugin from "./main";
 	import { formatPropertyLabel, normalizeKey } from "./properties";
 
@@ -10,7 +9,7 @@
 	export let singleColumn: boolean;
 	export let app: RecipeViewPlugin;
 	export let file: TFile;
-	export let view: RecipeView;
+	export let renderComponent: Component;
 
 	function isHidden(name: string): boolean {
 		return app.settings.hiddenTags
@@ -18,21 +17,30 @@
 			.some((hidden) => normalizeKey(hidden) === normalizeKey(name));
 	}
 
-	function formatFrontmatterValue(key: string, value: any) {
+	/** Build the displayed value of a property, or null to hide it. */
+	function renderValue(key: string, value: unknown): HTMLElement | null {
 		// A hidden property key hides the whole entry.
-		if (isHidden(key)) {
-			return undefined;
+		if (isHidden(key) || value === null || value === undefined) {
+			return null;
 		}
+		const out = createSpan();
 
 		// See if it's a URL
-		try {
-			let url = new URL(value);
-			return createEl("a", {
-				href: url.toString(),
-				text: url.host,
-			}).outerHTML;
-		} catch (e) {
-			/* empty */
+		if (typeof value === "string") {
+			try {
+				const url = new URL(value);
+				if (url.protocol === "http:" || url.protocol === "https:") {
+					out.createEl("a", {
+						cls: "external-link",
+						href: url.toString(),
+						text: url.host,
+						attr: { target: "_blank", rel: "noopener" },
+					});
+					return out;
+				}
+			} catch (e) {
+				/* not a URL */
+			}
 		}
 
 		// See if it's tags
@@ -42,38 +50,45 @@
 				.filter((tag) => tag !== null && tag !== undefined && String(tag).trim() !== "")
 				.filter((tag) => !isHidden(String(tag)));
 			if (shown.length === 0) {
-				return undefined;
+				return null;
 			}
-			return shown
-				.map((tag) => {
-					let a = createEl("a", {
-						cls: "tag",
-						href: "#" + tag,
-						text: formatPropertyLabel(tag),
-					});
-					a.setAttribute("target", "_blank");
-					a.setAttribute("rel", "noopener");
-					return a.outerHTML;
-				})
-				.join(" ");
+			shown.forEach((tag, i) => {
+				if (i > 0) out.appendText(" ");
+				out.createEl("a", {
+					cls: "tag",
+					href: "#" + String(tag).replace(/^#/, ""),
+					text: formatPropertyLabel(String(tag)),
+				});
+			});
+			return out;
 		}
 
-		if (value !== null) {
-			const markdownContainer = createSpan();
-			MarkdownRenderer.render(
-				app.app,
-				value.toString(),
-				markdownContainer,
-				file.path,
-				view,
-			);
-			// Will just return what's in the first paragraph, so only really works with
-			// a single line – but imo that's fine
-			return markdownContainer.children.item(0)?.innerHTML || "-";
+		// Render the value as markdown, keeping only what's in the first
+		// block, so only really works with a single line – but that's fine.
+		const rendered = createDiv();
+		MarkdownRenderer.render(app.app, String(value), rendered, file.path, renderComponent);
+		const first = rendered.firstElementChild;
+		if (first && first.childNodes.length > 0) {
+			out.append(...Array.from(first.childNodes));
+		} else {
+			out.setText("-");
 		}
-
-		return undefined;
+		return out;
 	}
+
+	/** Svelte action: show a prebuilt DOM node inside the element. */
+	function mount(node: HTMLElement, child: HTMLElement) {
+		node.replaceChildren(child);
+		return {
+			update(next: HTMLElement) {
+				node.replaceChildren(next);
+			},
+		};
+	}
+
+	$: properties = Object.entries(frontmatter ?? {})
+		.map(([key, value]) => ({ key, value, node: renderValue(key, value) }))
+		.filter((p): p is { key: string; value: unknown; node: HTMLElement } => p.node !== null);
 </script>
 
 <div class="title-block" class:single-column={singleColumn}>
@@ -87,21 +102,18 @@
 	<div class="metadata">
 		<h1 class="h1">{title}</h1>
 		<div class="frontmatter">
-			{#if frontmatter}
-				{#each Object.entries(frontmatter) as [key, value]}
-					{#if formatFrontmatterValue(key, value)}
-						<span class="title-block-property">
-							<span class="key" data-property-key={key}
-								>{key}</span
-							>
-							<span class="value" data-property-value={value}>
-								<!-- eslint-disable -->
-								{@html formatFrontmatterValue(key, value)}
-							</span>
-						</span>
-					{/if}
-				{/each}
-			{/if}
+			{#each properties as property (property.key)}
+				<span class="title-block-property">
+					<span class="key" data-property-key={property.key}
+						>{property.key}</span
+					>
+					<span
+						class="value"
+						data-property-value={String(property.value)}
+						use:mount={property.node}
+					></span>
+				</span>
+			{/each}
 		</div>
 	</div>
 </div>

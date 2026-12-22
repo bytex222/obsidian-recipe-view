@@ -1,7 +1,7 @@
 /* @settings
 
-name: Recipe view
-id: recipe-view
+name: Recipe cards
+id: recipe-cards
 settings:
   - id: thumbnail-size
     title: Thumbnail size
@@ -25,14 +25,14 @@ settings:
   --selected-step-alpha: 0.3;
 }
 
-.workspace-leaf-content[data-type="recipe-view"] .view-content {
+.workspace-leaf-content[data-type="recipe-cards"] .view-content {
   padding: 0;
   font-size: var(--font-text-size);
   line-height: var(--line-height-tight);
 }
 
 /* Unit buttons: strip theme button chrome so they render as plain text. */
-.markdown-rendered button.scale-unit {
+.workspace-leaf-content[data-type="recipe-cards"] .markdown-rendered button.scale-unit {
   border: none;
   background: none;
   box-shadow: none;
@@ -41,19 +41,19 @@ settings:
 
 /* Let the ingredient strikethrough reach the unit buttons (a <button> is
    inline-block, so line-through from the checked .leaf does not propagate). */
-.leaf:has(input[type="checkbox"]:checked) button.scale-unit.clickable {
+.workspace-leaf-content[data-type="recipe-cards"] .leaf:has(input[type="checkbox"]:checked) button.scale-unit.clickable {
   text-decoration: underline line-through;
   text-decoration-color: inherit;
 }
 
-.leaf:has(input[type="checkbox"]:checked) button.scale-unit {
+.workspace-leaf-content[data-type="recipe-cards"] .leaf:has(input[type="checkbox"]:checked) button.scale-unit {
   text-decoration: line-through;
   text-decoration-color: inherit;
 }
 
 /* Click to enlarge images (thumbnail and images in the note body). */
-.markdown-rendered img:not(.emoji),
-img.thumbnail {
+.workspace-leaf-content[data-type="recipe-cards"] .markdown-rendered img:not(.emoji),
+.workspace-leaf-content[data-type="recipe-cards"] img.thumbnail {
   cursor: zoom-in;
 }
 
@@ -77,4 +77,44 @@ img.thumbnail {
   object-fit: contain;
   border-radius: var(--radius-s);
   box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+}
+/* Find in recipe: highlights use the CSS Custom Highlight API. */
+::highlight(recipe-find) {
+  background-color: var(--text-highlight-bg);
+  color: var(--text-normal);
+}
+
+::highlight(recipe-find-current) {
+  background-color: var(--text-selection, hsla(var(--interactive-accent-hsl), 0.4));
+  color: var(--text-normal);
+}
+
+.recipe-find-wrapper {
+  padding: var(--size-4-2) var(--size-4-3) 0;
+}
+
+.recipe-find-wrapper .document-search-container {
+  margin: 0;
+}
+
+.recipe-find-wrapper .document-search {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.recipe-find-wrapper .document-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.recipe-find-count {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+.recipe-find-wrapper .document-search-buttons {
+  display: flex;
+  gap: var(--size-2-1);
 }

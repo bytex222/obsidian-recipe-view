@@ -1,5 +1,5 @@
-import { App, Plugin, PluginSettingTab, Setting, TextComponent, WorkspaceLeaf, addIcon, TFile, FileView, debounce } from 'obsidian';
-import { DEFAULT_UNIT, UnitSystem, setUnitConfig, CUP_SPOON_PRESETS } from './quantities';
+import { App, Plugin, PluginSettingTab, Setting, TextComponent, ViewState, WorkspaceLeaf, WorkspaceWindow, addIcon, TFile, debounce } from 'obsidian';
+import { DEFAULT_UNIT, UnitSystem, setUnitConfig, CUP_SPOON_PRESETS, isValidUnitRegex } from './quantities';
 import { DEFAULT_HEADING_ROUTING, HeadingRoutingSettings, isValidHeadingRegex, migrateHeadingSettings } from './headings';
 
 import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
@@ -73,14 +73,32 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 
 export default class RecipeViewPlugin extends Plugin {
 	settings: RecipeViewPluginSettings = DEFAULT_SETTINGS;
-	
-	private manualViewChange = false;
+
+	/**
+	 * Leaves the user switched to markdown, with the file they were showing.
+	 * A pinned leaf stays markdown for that file; opening another file in the
+	 * leaf clears the pin.
+	 */
+	private pinnedMarkdown = new WeakMap<WorkspaceLeaf, string>();
 
 	async onload() {
 		await this.loadSettings();
 		this.applyUnitConfig();
 
 		this.registerView(VIEW_TYPE_RECIPE, (leaf) => new RecipeView(leaf, this));
+		this.registerHoverLinkSource(VIEW_TYPE_RECIPE, {
+			display: "Recipe cards",
+			defaultMod: true,
+		});
+		this.redirectRecipesToRecipeView();
+		// Fallback for notes opened before their frontmatter was cached (e.g.
+		// at startup) or tagged while open. Pinned leaves stay markdown.
+		this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
+			if (!leaf || leaf.view.getViewType() !== "markdown") return;
+			if (this.shouldOpenAsRecipe(leaf, leaf.getViewState())) {
+				this.setRecipeView(leaf);
+			}
+		}));
 
 		addIcon("recipe-whisk", WHISK_SVG)
 		this.addRibbonIcon("recipe-whisk", "Toggle recipe view", () => {
@@ -92,10 +110,17 @@ export default class RecipeViewPlugin extends Plugin {
 			name: "Toggle between recipe card and markdown",
 			checkCallback: (c) => this.toggleView(c),
 		});
-	
-		this.registerEvent(
-			this.app.workspace.on('active-leaf-change', this.handleFileOpen.bind(this))
-		);
+
+		this.addCommand({
+			id: "find-in-recipe",
+			name: "Find in recipe",
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(RecipeView);
+				if (!view) return false;
+				if (!checking) view.openFind();
+				return true;
+			},
+		});
 
 		// This adds a settings tab so the user can configure various aspects of the plugin
 		this.addSettingTab(new RecipeViewSettingsTab(this.app, this));
@@ -106,50 +131,85 @@ export default class RecipeViewPlugin extends Plugin {
 		store.plugin.set(this);
 	}
 
-	onunload() {
-
-	}
-	
-	async handleFileOpen() {
-		const leaf = this.app.workspace.getMostRecentLeaf();
-		const file = leaf?.view instanceof FileView ? leaf.view.file : null;
-		
-		// Skip handling the file change if the view was changed manually
-		if (this.manualViewChange) {
-			this.manualViewChange = false; // Reset the flag after handling
-			return;
-		}
-		
-		if (file instanceof TFile) {
-			const fileCache = this.app.metadataCache.getFileCache(file);
-			const tagsValue = getProperty(fileCache?.frontmatter, "tags");
-			const tags = Array.isArray(tagsValue) ? tagsValue : [tagsValue];
-			const wanted = normalizeKey(this.settings.tag);
-
-			if (wanted && tags.some((tag) => normalizeKey(tag) === wanted)) {
-				this.setRecipeView(leaf!);
+	/**
+	 * Open notes with the recipe tag in the recipe view. This intercepts the
+	 * markdown view being set on a leaf (rather than switching afterwards), so
+	 * the ephemeral state that comes with it (a search result to reveal, a
+	 * heading to scroll to) reaches the recipe view, and there's no flash of
+	 * the markdown view first.
+	 */
+	private redirectRecipesToRecipeView() {
+		// eslint-disable-next-line @typescript-eslint/no-this-alias
+		const plugin = this;
+		let active = true;
+		const original = WorkspaceLeaf.prototype.setViewState;
+		const patched = function (this: WorkspaceLeaf, viewState: ViewState, eState?: unknown) {
+			if (active && plugin.shouldOpenAsRecipe(this, viewState)) {
+				return original.call(this, { ...viewState, type: VIEW_TYPE_RECIPE }, eState);
 			}
-		}
+			return original.call(this, viewState, eState);
+		};
+		WorkspaceLeaf.prototype.setViewState = patched;
+		this.register(() => {
+			active = false;
+			// Only restore if nobody has patched over us since; otherwise
+			// leave our (now inactive) wrapper in their chain.
+			if (WorkspaceLeaf.prototype.setViewState === patched) {
+				WorkspaceLeaf.prototype.setViewState = original;
+			}
+		});
+	}
+
+	private shouldOpenAsRecipe(leaf: WorkspaceLeaf, viewState: ViewState): boolean {
+		if (viewState.type !== "markdown") return false;
+		const path = viewState.state?.file;
+		if (typeof path !== "string") return false;
+
+		const pinned = this.pinnedMarkdown.get(leaf);
+		if (pinned === path) return false;
+		if (pinned !== undefined) this.pinnedMarkdown.delete(leaf);
+
+		// Only main-area tabs (including popout windows), not sidebars or
+		// hover previews.
+		const root = leaf.getRoot();
+		if (root !== this.app.workspace.rootSplit && !(root instanceof WorkspaceWindow)) return false;
+
+		const file = this.app.vault.getAbstractFileByPath(path);
+		return file instanceof TFile && this.isRecipeFile(file);
+	}
+
+	/** Whether `file` has the configured recipe tag in its frontmatter. */
+	isRecipeFile(file: TFile): boolean {
+		const wanted = normalizeKey(this.settings.tag);
+		if (!wanted) return false;
+		const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
+		const tagsValue = getProperty(frontmatter, "tags");
+		const tags = Array.isArray(tagsValue)
+			? tagsValue
+			: typeof tagsValue === "string"
+				? tagsValue.split(/[,\s]+/)
+				: [tagsValue];
+		return tags.some((tag) => normalizeKey(tag) === wanted);
 	}
 
 	toggleView(checking: boolean) {
 		const activeLeaf = this.app.workspace.getMostRecentLeaf();
+		const type = activeLeaf?.view.getViewType();
 
-		if (activeLeaf?.getViewState().type == "markdown") {
+		if (type === "markdown" || type === VIEW_TYPE_RECIPE) {
 			if (!checking) {
-				// Set the flag to indicate that this is a manual view change
-				this.manualViewChange = true;
-				this.setRecipeView(activeLeaf!);
+				if (type === "markdown") {
+					this.pinnedMarkdown.delete(activeLeaf!);
+					this.setRecipeView(activeLeaf!);
+				} else {
+					const file = (activeLeaf!.view as RecipeView).file;
+					if (file) this.pinnedMarkdown.set(activeLeaf!, file.path);
+					this.setMarkdownView(activeLeaf!);
+				}
 			}
-		} else if (activeLeaf?.getViewState().type == VIEW_TYPE_RECIPE) {
-			if (!checking) {
-				this.manualViewChange = true;
-				this.setMarkdownView(activeLeaf!);
-			}
-		} else {
-			return false;
+			return true;
 		}
-		return true;
+		return false;
 	}
 
 	async setRecipeView(leaf: WorkspaceLeaf) {
@@ -177,6 +237,8 @@ export default class RecipeViewPlugin extends Plugin {
 		// Guarantee at least one valid enabled system for the conversion engine.
 		const valid = this.settings.enabledSystems?.filter((s) => ALL_SYSTEMS.includes(s));
 		this.settings.enabledSystems = valid && valid.length > 0 ? valid : [UnitSystem.METRIC];
+		if (!isValidUnitRegex(this.settings.unitRegex)) this.settings.unitRegex = DEFAULT_UNIT;
+		this.settings.hiddenTags = (this.settings.hiddenTags ?? []).map((t) => t.trim()).filter((t) => t !== "");
 	}
 
 	/** Push the current unit settings into the conversion engine. */
@@ -212,6 +274,13 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 		this.plugin = plugin;
 	}
 
+	/** Save, push unit settings to the conversion engine, and refresh open cards. */
+	private async save() {
+		await this.plugin.saveSettings();
+		this.plugin.applyUnitConfig();
+		this.rerenderRecipes();
+	}
+
 	private addHeadingRegexSetting(containerEl: HTMLElement, name: string, desc: string, key: HeadingRegexKey) {
 		const describe = (value: string) =>
 			isValidHeadingRegex(value) ? desc : 'Invalid regular expression. This rule is ignored until it is fixed.';
@@ -224,8 +293,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 			.onChange(async (value) => {
 				this.plugin.settings[key] = value;
 				setting.setDesc(describe(value));
-				await this.plugin.saveSettings();
-				this.rerenderRecipes();
+				await this.save();
 			}));
 	}
 
@@ -244,8 +312,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings[key])
 				.onChange(async (value) => {
 					this.plugin.settings[key] = value as RecipeViewPluginSettings[K];
-					await this.plugin.saveSettings();
-					this.rerenderRecipes();
+					await this.save();
 				}));
 	}
 
@@ -263,8 +330,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 		this.cupInput?.setValue(String(preset.cupMl));
 		this.tbspInput?.setValue(String(preset.tbspMl));
 		this.tspInput?.setValue(String(preset.tspMl));
-		await this.plugin.saveSettings();
-		this.plugin.applyUnitConfig();
+		await this.save();
 	}
 
 	display(): void {
@@ -317,15 +383,23 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 			.setName('Quantities and temperatures')
 			.setHeading()
 
-		new Setting(containerEl)
+		const unitDesc = 'A regular expression for units of quantities of ingredients.';
+		const unitSetting = new Setting(containerEl)
 			.setName('Units regex')
-			.setDesc('A regular expression for units of quantities of ingredients')
-			.addText(text => text
+			.setDesc(unitDesc);
+		unitSetting.addText(text => text
 				.setPlaceholder('tsp|tbsp|g')
 				.setValue(this.plugin.settings!.unitRegex)
 				.onChange(async (value) => {
+					// Keep the last valid pattern until this one is fixed, so a
+					// typo can't break every recipe card.
+					if (!isValidUnitRegex(value)) {
+						unitSetting.setDesc('Invalid regular expression (or one that matches nothing). The previous pattern is used until it is fixed.');
+						return;
+					}
+					unitSetting.setDesc(unitDesc);
 					this.plugin.settings!.unitRegex = value;
-					await this.plugin.saveSettings();
+					await this.save();
 				}));
 
 		new Setting(containerEl)
@@ -338,7 +412,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.unitSystem)
 				.onChange(async (value) => {
 					this.plugin.settings!.unitSystem = value as UnitSystem;
-					await this.plugin.saveSettings();
+					await this.save();
 				}));
 
 		new Setting(containerEl)
@@ -348,7 +422,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.convertCookingTemps)
 				.onChange(async (value) => {
 					this.plugin.settings!.convertCookingTemps = value;
-					await this.plugin.saveSettings();
+					await this.save();
 				}));
 
 		new Setting(containerEl)
@@ -373,8 +447,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 							toggle.setValue(true);
 							return;
 						}
-						await this.plugin.saveSettings();
-						this.plugin.applyUnitConfig();
+						await this.save();
 					}));
 		}
 
@@ -385,7 +458,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.preserveOriginalUnits)
 				.onChange(async (value) => {
 					this.plugin.settings!.preserveOriginalUnits = value;
-					await this.plugin.saveSettings();
+					await this.save();
 					this.app.workspace.getLeavesOfType(VIEW_TYPE_RECIPE).forEach((leaf) => {
 						(leaf.view as RecipeView)?.renderRecipe();
 					});
@@ -398,8 +471,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.useSingleCupSet)
 				.onChange(async (value) => {
 					this.plugin.settings!.useSingleCupSet = value;
-					await this.plugin.saveSettings();
-					this.plugin.applyUnitConfig();
+					await this.save();
 					this.cupInput?.setDisabled(!value);
 					this.tbspInput?.setDisabled(!value);
 					this.tspInput?.setDisabled(!value);
@@ -415,8 +487,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 						const parsed = parseFloat(value);
 						if (isNaN(parsed) || parsed <= 0) return;
 						this.plugin.settings!.cupMl = parsed;
-						await this.plugin.saveSettings();
-						this.plugin.applyUnitConfig();
+						await this.save();
 					});
 				this.cupInput = text;
 			});
@@ -431,8 +502,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 						const parsed = parseFloat(value);
 						if (isNaN(parsed) || parsed <= 0) return;
 						this.plugin.settings!.tbspMl = parsed;
-						await this.plugin.saveSettings();
-						this.plugin.applyUnitConfig();
+						await this.save();
 					});
 				this.tbspInput = text;
 			});
@@ -447,8 +517,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 						const parsed = parseFloat(value);
 						if (isNaN(parsed) || parsed <= 0) return;
 						this.plugin.settings!.tspMl = parsed;
-						await this.plugin.saveSettings();
-						this.plugin.applyUnitConfig();
+						await this.save();
 					});
 				this.tspInput = text;
 			});
@@ -462,12 +531,12 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Treat level one heading as filename')
-			.setDesc('If turned on, then in recipes that have a "# Level one heading", there should only be one – and it will be used as the recipe title. Turn this on if you usually start your notes with a level one heading that matches the filename, and turn it off if you would ever use headings like "# Ingredients", "# Directons", etc.')
+			.setDesc('If turned on, then in recipes that have a "# Level one heading", there should only be one – and it will be used as the recipe title. Turn this on if you usually start your notes with a level one heading that matches the filename, and turn it off if you would ever use headings like "# Ingredients", "# Directions", etc.')
 			.addToggle(toggle => toggle
 				.setValue(this.plugin.settings!.treatH1AsFilename)
 				.onChange(async (value) => {
 					this.plugin.settings!.treatH1AsFilename = value;
-					await this.plugin.saveSettings();
+					await this.save();
 				}));
 
 		new Setting(containerEl)
@@ -482,17 +551,17 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.renderUnicodeFractions)
 				.onChange(async (value) => {
 					this.plugin.settings!.renderUnicodeFractions = value;
-					await this.plugin.saveSettings();
+					await this.save();
 				}));
 
 		new Setting(containerEl)
-			.setName("Hidden Tags")
+			.setName("Hidden tags")
 			.setDesc("Properties and tags that will be hidden from the recipe card. Spaces, dashes and underscores are ignored, as is capitalisation.")
 		.addTextArea(text => text
 			.setValue(this.plugin.settings!.hiddenTags.join("\n"))
 			.onChange(async (value) => {
-			this.plugin.settings!.hiddenTags = value.split("\n");
-			await this.plugin.saveSettings();
+			this.plugin.settings!.hiddenTags = value.split("\n").map((t) => t.trim()).filter((t) => t !== "");
+			await this.save();
 		}));
 
 		new Setting(containerEl)
@@ -502,7 +571,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.showBulletsTwoColumn)
 				.onChange(async (value) => {
 					this.plugin.settings!.showBulletsTwoColumn = value;
-					await this.plugin.saveSettings();
+					await this.save();
 				}));
 
 		new Setting(containerEl)
@@ -514,7 +583,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 				.setValue(this.plugin.settings!.singleColumnMaxWidth)
 				.onChange(async (value) => {
 					this.plugin.settings!.singleColumnMaxWidth = value;
-					await this.plugin.saveSettings()
+					await this.save();
 				}))
 		
 		new Setting(containerEl)
@@ -526,7 +595,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.tag)
 					.onChange(async (value) => {
 						this.plugin.settings.tag = value; // Update the setting
-						await this.plugin.saveSettings(); // Save the setting
+						await this.save(); // Save the setting
 					})
 			);
 	}

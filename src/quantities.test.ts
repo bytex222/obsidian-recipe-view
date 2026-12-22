@@ -1,6 +1,6 @@
 import { describe, expect, beforeEach, test } from '@jest/globals';
 import Fraction from "fraction.js";
-import { reUnicodeFractions, matchQuantities, QtyFormatType, formatQuantity, DEFAULT_UNIT, getUnitSystem, convertUnit, convertUnitTo, getAlternates, getDefaultDisplay, resolveDisplayTarget, displayKey, displayLabel, pluralizeUnit, displayedValue, UnitSystem, bakeScaledQuantities, normToRawMap, setUnitConfig, CUP_SPOON_PRESETS } from './quantities'
+import { reUnicodeFractions, matchQuantities, QtyFormatType, formatQuantity, DEFAULT_UNIT, getUnitSystem, convertUnit, convertUnitTo, getAlternates, getDefaultDisplay, resolveDisplayTarget, displayKey, displayLabel, pluralizeUnit, displayedValue, UnitSystem, bakeScaledQuantities, normToRawMap, setUnitConfig, CUP_SPOON_PRESETS, isValidUnitRegex } from './quantities'
 
 beforeEach(() => {
     setUnitConfig({
@@ -934,5 +934,19 @@ describe('bake pluralisation', () => {
         const quantities = [{ value: new Fraction(2), format: QtyFormatType.FRACTION, unit: "sticks", unitOverride: null, matchText: "2 sticks" }];
         const result = bakeScaledQuantities(raw, DEFAULT_UNIT, new Fraction(1, 2), false, "mixed", quantities, UnitSystem.IMPERIAL);
         expect(result.text).toBe("1 stick butter");
+    });
+});
+
+describe('validating the units regex', () => {
+    test('accepts the default and simple alternations', () => {
+        expect(isValidUnitRegex(DEFAULT_UNIT)).toBe(true);
+        expect(isValidUnitRegex('tsp|tbsp|g')).toBe(true);
+    });
+
+    test('rejects broken, empty and empty-matching patterns', () => {
+        expect(isValidUnitRegex('(cup')).toBe(false);
+        expect(isValidUnitRegex('')).toBe(false);
+        expect(isValidUnitRegex('g?')).toBe(false);
+        expect(isValidUnitRegex('\\q')).toBe(false); // invalid escape under the u flag
     });
 });

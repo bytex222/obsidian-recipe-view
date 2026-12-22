@@ -1,22 +1,57 @@
 import RecipeViewPlugin from "./main";
-import { EditableFileView, Keymap, TFile, WorkspaceLeaf } from "obsidian";
+import { Component, EditableFileView, Keymap, Scope, TFile, WorkspaceLeaf, debounce } from "obsidian";
 import RecipeCard from "./RecipeCard.svelte"
+import FindBar from "./FindBar.svelte";
 import { parseRecipeMarkdown } from "./parsing";
 import { parseImageProperty } from "./images";
 import { openImageZoom, closeImageZoom } from "./lightbox";
 import { UnitSystem } from "./quantities";
 import { getProperty, normalizeKey } from "./properties";
+import { HIGHLIGHT_CURRENT, findOffsets, findRanges, scrollToRange, setHighlight } from "./find";
 import store from "./store";
 
-export const VIEW_TYPE_RECIPE = "recipe-view";
+export const VIEW_TYPE_RECIPE = "recipe-cards";
+
+/** How long a revealed search result stays highlighted. */
+const REVEAL_HIGHLIGHT_MS = 3000;
+
+interface RevealState {
+    match?: { content: string; matches: Array<[number, number]> };
+    subpath?: string;
+}
 
 export class RecipeView extends EditableFileView {
     plugin: RecipeViewPlugin
     content?: RecipeCard
 
+    /** Owns everything MarkdownRenderer creates for the current card. */
+    private renderComponent: Component | null = null;
+    /** Incremented per render, so a slow earlier render can't mount over a newer one. */
+    private renderToken = 0;
+    private rendering = false;
+    /** The note text the current card was rendered from. */
+    private renderedText: string | null = null;
+    /** A search result or link target waiting for the card to finish rendering. */
+    private pendingReveal: RevealState | null = null;
+    private revealTimer: number | null = null;
+
+    private findBar: FindBar | null = null;
+    private findEl: HTMLElement | null = null;
+
+    private rerenderIfChanged = debounce((data: string) => {
+        if (data !== this.renderedText) this.renderRecipe();
+    }, 300, true);
+
     constructor(leaf: WorkspaceLeaf, plugin: RecipeViewPlugin) {
         super(leaf);
         this.plugin = plugin;
+        // Hotkeys active while this view is focused. Obsidian's own find bar
+        // only works in markdown views, so Mod+F opens ours instead.
+        this.scope = new Scope(this.app.scope);
+        this.scope.register(["Mod"], "f", () => {
+            this.openFind();
+            return false;
+        });
     }
 
     getViewType(): string {
@@ -32,7 +67,6 @@ export class RecipeView extends EditableFileView {
     }
 
     async onOpen() {
-        this.renderRecipe();
         this.addAction("bookmark", "Set recipe state as default", () => {
             this.content?.setAsDefault();
         });
@@ -42,30 +76,44 @@ export class RecipeView extends EditableFileView {
         this.addAction("calendar-plus", "Mark as made today", () => {
             this.content?.markMadeToday();
         });
+        this.addAction("search", "Find in recipe", () => {
+            this.openFind();
+        });
+
+        // Keep the card in step with edits made elsewhere (e.g. a markdown
+        // pane of the same note). Our own writes re-render explicitly, and
+        // the text comparison skips those.
+        this.registerEvent(this.app.metadataCache.on("changed", (file, data) => {
+            if (file === this.file) this.rerenderIfChanged(data);
+        }));
+
         // These events can be registered directly as they'll be cleaned up
         // when `containerEl` goes out of scope
         this.containerEl.on('mouseover', 'a.internal-link', (e, el) => {
             this.app.workspace.trigger('hover-link', {
                 event: e,
-                source: this,
+                source: VIEW_TYPE_RECIPE,
                 hoverParent: this,
-                el,
+                targetEl: el,
                 linktext: el.getAttr("href"),
-                sourcePath: this.file!.path,
+                sourcePath: this.file?.path ?? "",
             });
         });
         this.containerEl.on('click', 'a.internal-link', (e, el) => {
             if (e.target instanceof HTMLImageElement) return;
+            e.preventDefault();
             const inNewLeaf = Keymap.isModEvent(e);
             this.app.workspace.openLinkText(
                 el.getAttr("href")!,
-                this.file!.path,
+                this.file?.path ?? "",
                 inNewLeaf,
             )
         });
         this.containerEl.on('click', 'a.tag', (e, el) => {
-            (this.app as any).internalPlugins.getPluginById('global-search')
-                .instance.openGlobalSearch(`tag:${el.getAttr('href')}`);
+            e.preventDefault();
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            (this.app as any).internalPlugins?.getPluginById('global-search')
+                ?.instance?.openGlobalSearch(`tag:${el.getAttr('href')}`);
         });
         this.containerEl.on('click', 'img', (e, el) => {
             const img = el as HTMLImageElement;
@@ -76,22 +124,85 @@ export class RecipeView extends EditableFileView {
         });
     }
 
-	async onClose() {
-		closeImageZoom();
-		this.content?.$destroy();
-	}
+    async onClose() {
+        closeImageZoom();
+        this.closeFind();
+        this.clearRevealHighlight();
+        this.content?.$destroy();
+        this.content = undefined;
+        if (this.renderComponent) this.removeChild(this.renderComponent);
+        this.renderComponent = null;
+    }
 
     async onLoadFile(file: TFile): Promise<void> {
-        super.onLoadFile(file);
-        this.renderRecipe();
-        return;
+        await super.onLoadFile(file);
+        await this.renderRecipe();
+    }
+
+    async onUnloadFile(file: TFile): Promise<void> {
+        this.clearRevealHighlight();
+        await super.onUnloadFile(file);
+    }
+
+    /**
+     * Receives transient navigation state: `match` when opened from a search
+     * result, `subpath` when opened from a link to a heading.
+     */
+    setEphemeralState(state: unknown): void {
+        super.setEphemeralState(state);
+        const s = state as RevealState | null;
+        if (!s || (!s.match && !s.subpath)) return;
+        this.pendingReveal = s;
+        if (!this.rendering && this.content) this.applyPendingReveal();
+    }
+
+    /** Open (or focus) the find bar above the card. */
+    openFind() {
+        if (!this.findBar) {
+            this.findEl = createDiv({ cls: "recipe-find-wrapper" });
+            this.containerEl.insertBefore(this.findEl, this.contentEl);
+            this.findBar = new FindBar({
+                target: this.findEl,
+                props: {
+                    getRoot: () => this.contentEl,
+                    onClose: () => this.closeFind(),
+                },
+            });
+        }
+        this.findBar.focus();
+    }
+
+    closeFind() {
+        this.findBar?.$destroy();
+        this.findBar = null;
+        this.findEl?.remove();
+        this.findEl = null;
+    }
+
+    get isFindOpen(): boolean {
+        return this.findBar !== null;
     }
 
     async renderRecipe(): Promise<boolean> {
         if (!this.file) { return false }
-        closeImageZoom();
-        const text = await this.app.vault.cachedRead(this.file!);
-        const metadata = await this.app.metadataCache.getFileCache(this.file!);
+        const file = this.file;
+        const token = ++this.renderToken;
+        this.rendering = true;
+        try {
+            closeImageZoom();
+            const text = await this.app.vault.cachedRead(file);
+            if (token !== this.renderToken || this.file !== file) return false;
+            this.mountRecipe(file, text);
+        } finally {
+            if (token === this.renderToken) this.rendering = false;
+        }
+        this.findBar?.refresh();
+        this.applyPendingReveal();
+        return true;
+    }
+
+    private mountRecipe(file: TFile, text: string) {
+        const metadata = this.app.metadataCache.getFileCache(file);
         const frontmatter = metadata?.frontmatter;
         const parsedImage = parseImageProperty(getProperty(frontmatter, "image"));
 
@@ -126,8 +237,14 @@ export class RecipeView extends EditableFileView {
         store.ingredientOverrides.set({});
         store.temperatureOverrides.set({});
 
+        // A fresh component per render owns the rendered markdown's children
+        // (embeds, code blocks from other plugins, ...); the previous one is
+        // unloaded once the new card is mounted.
+        const previousComponent = this.renderComponent;
+        const renderComponent = this.addChild(new Component());
+
         const parsedRecipe = parseRecipeMarkdown(
-            this.plugin, text, this.file!.path, this,
+            this.plugin, text, file.path, renderComponent,
             (key, unit) => {
                 store.ingredientOverrides.update((current) => {
                     if (unit === null) {
@@ -157,23 +274,92 @@ export class RecipeView extends EditableFileView {
                 ? parsedImage.value
                 : (this.resolveVaultImage(parsedImage.value) ?? parsedImage.value);
         }
+        this.clearRevealHighlight();
         this.content?.$destroy();
         this.contentEl.empty();
         this.content = new RecipeCard({
             target: this.contentEl,
             props: {
                 parsedRecipe: parsedRecipe,
-                file: this.file!,
+                file: file,
                 metadata: metadata || undefined,
                 view: this,
+                renderComponent: renderComponent,
                 baseServings: baseServings,
                 servingType: servingType,
                 recipeStandard: recipeStandard,
                 rawText: text,
             }
         });
+        if (previousComponent) this.removeChild(previousComponent);
+        this.renderComponent = renderComponent;
+        this.renderedText = text;
+    }
 
-        return true;
+    private applyPendingReveal() {
+        const state = this.pendingReveal;
+        if (!state || !this.content || this.renderedText === null) return;
+        this.pendingReveal = null;
+        const range = state.match
+            ? this.rangeForSearchMatch(state.match, this.renderedText)
+            : state.subpath
+                ? this.rangeForSubpath(state.subpath)
+                : null;
+        if (!range) return;
+        scrollToRange(range);
+        // The find bar owns the "current" highlight while it's open.
+        if (this.isFindOpen) return;
+        setHighlight(HIGHLIGHT_CURRENT, [range]);
+        this.revealTimer = window.setTimeout(() => this.clearRevealHighlight(), REVEAL_HIGHLIGHT_MS);
+    }
+
+    private clearRevealHighlight() {
+        if (this.revealTimer === null) return;
+        window.clearTimeout(this.revealTimer);
+        this.revealTimer = null;
+        if (!this.isFindOpen) setHighlight(HIGHLIGHT_CURRENT, []);
+    }
+
+    /**
+     * Locate a global search match in the card. The match is an offset into
+     * the raw markdown, so the matched text is searched for in the rendered
+     * card, picking the occurrence with the same index in the note body.
+     */
+    private rangeForSearchMatch(match: NonNullable<RevealState["match"]>, rawText: string): Range | null {
+        const first = match.matches?.[0];
+        if (!first) return null;
+        const [start, end] = first;
+        const matched = match.content.slice(start, end);
+        // Markdown syntax in the match won't appear in the rendered text.
+        const plain = matched.replace(/[*_~=`[\]#>]+/g, " ").trim();
+        const bodyStart = rawText.match(/^---\r?\n[\s\S]*?\r?\n---(\r?\n|$)/)?.[0].length ?? 0;
+        // `content` is the note text when searching file contents.
+        const sameText = match.content === rawText;
+        for (const candidate of [matched, plain]) {
+            if (!candidate.trim()) continue;
+            const ranges = findRanges(this.contentEl, candidate);
+            if (ranges.length === 0) continue;
+            let index = 0;
+            if (sameText && start >= bodyStart) {
+                index = findOffsets(rawText.slice(bodyStart, start), candidate).length;
+            }
+            return ranges[Math.min(index, ranges.length - 1)];
+        }
+        return null;
+    }
+
+    /** Locate the heading named by a link subpath such as `#Method`. */
+    private rangeForSubpath(subpath: string): Range | null {
+        const parts = subpath.split("#").filter((p) => p.trim() !== "");
+        const target = parts[parts.length - 1];
+        if (!target || target.startsWith("^")) return null;
+        const wanted = normalizeHeading(target);
+        const headings = Array.from(this.contentEl.querySelectorAll("h1, h2, h3, h4, h5, h6"));
+        const heading = headings.find((h) => normalizeHeading(h.textContent ?? "") === wanted);
+        if (!heading) return null;
+        const range = document.createRange();
+        range.selectNodeContents(heading);
+        return range;
     }
 
     /**
@@ -191,4 +377,8 @@ export class RecipeView extends EditableFileView {
         if (direct instanceof TFile) return this.app.vault.getResourcePath(direct);
         return null;
     }
+}
+
+function normalizeHeading(s: string): string {
+    return s.replace(/\s+/g, " ").trim().toLowerCase();
 }

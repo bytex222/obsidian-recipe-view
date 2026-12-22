@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Obsidian community plugin (id `recipe-view`) that renders markdown notes as interactive recipe cards. TypeScript + Svelte 4, bundled by esbuild to `main.js` (CJS, gitignored). Tested with Jest (ts-jest).
+Obsidian community plugin (id `recipe-cards`, "Recipe cards"; a fork of lachsh/obsidian-recipe-view, which is published as `recipe-view`) that renders markdown notes as interactive recipe cards. TypeScript + Svelte 4, bundled by esbuild to `main.js` (CJS, gitignored). Tested with Jest (ts-jest).
 
 ## Commands
 
@@ -36,6 +36,10 @@ Parsing works on **rendered DOM, not markdown text**. Obsidian's `MarkdownRender
 
 `RecipeCard.svelte` picks the layout: one column if narrower than `singleColumnMaxWidth` or if either column is empty, two columns for up to 3 sections, otherwise split steps.
 
+Each render creates a child `Component` that owns everything `MarkdownRenderer` creates. Pass it, not the view, as the render component; the previous one is unloaded once the new card mounts. A render token discards renders superseded by a newer call. The view re-renders when the metadata cache reports a change to its file's text, so edits made elsewhere show up.
+
+Tagged recipes open in the view because `main.ts` wraps `WorkspaceLeaf.prototype.setViewState` and rewrites `markdown` to the recipe view type. Switching afterwards would drop the `eState` (search match, heading subpath) that `RecipeView.setEphemeralState` uses to reveal the target. Toggling a leaf to markdown pins it for that file.
+
 ### Quantities and temperatures
 
 After sectioning, the parser walks text nodes and mounts `ScaledQuantity` / `ScaledTemperature` components imperatively into the rendered DOM.
@@ -55,6 +59,7 @@ After sectioning, the parser walks text nodes and mounts `ScaledQuantity` / `Sca
 `RecipeCard.setAsDefault()` rewrites the markdown source so the displayed state becomes the new base. `bakeScaledQuantities` and `bakeScaledTemperatures` map entries parsed from the DOM back to raw text by pairing each entry's `matchText`, **in document order**, with raw regex matches. `normToRawMap` translates normalised offsets to raw ones.
 
 - Anything that changes what the DOM pass matches, or the order it visits components, can break this mapping. Components are sorted by `origIndex` for that reason.
+- Never mutate the card DOM for highlighting: find (`src/find.ts`, `FindBar.svelte`) uses the CSS Custom Highlight API for this reason.
 - If any quantity can't be located, the bake returns `text: null` and the file must be left unmodified.
 - Frontmatter edits go through the string-based helpers in `src/frontmatter.ts`.
 - After `vault.modify`, the card waits for the metadata cache `changed` event (200 ms timeout) before re-rendering, so it reads the fresh `servings`.

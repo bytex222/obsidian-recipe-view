@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CachedMetadata, Menu, Notice, TFile } from "obsidian";
+	import { CachedMetadata, Component, Menu, Notice, TFile } from "obsidian";
 	import RecipeCardTitleBlock from "./RecipeCardTitleBlock.svelte";
 	import RecipeViewPlugin from "./main";
 	import store from "./store";
@@ -25,6 +25,7 @@
 	export let metadata: CachedMetadata | undefined;
 	export let file: TFile;
 	export let view: RecipeView;
+	export let renderComponent: Component;
 	export let baseServings: number;
 	export let servingType: string;
 	export let recipeStandard: UnitSystem;
@@ -242,7 +243,7 @@
 		if (plugin.settings.preserveOriginalUnits) {
 			menu.addItem((item) =>
 				item
-					.setTitle("As Written")
+					.setTitle("As written")
 					.setChecked(mode === "mixed")
 					.onClick(() => setDisplayMode("mixed"))
 			);
@@ -363,7 +364,19 @@
 		}
 	}
 
-	function handleKeypress(e: KeyboardEvent) {
+	function handleKeydown(e: KeyboardEvent) {
+		// Single-key shortcuts must not fire while typing (servings box,
+		// find bar) or alongside modifier keys (app hotkeys).
+		if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+		const target = e.target as HTMLElement | null;
+		if (
+			target &&
+			(target.isContentEditable ||
+				target.tagName === "TEXTAREA" ||
+				(target.tagName === "INPUT" && !["checkbox", "radio"].includes((target as HTMLInputElement).type)))
+		) {
+			return;
+		}
 		if (e.key == "n") {
 			checkNext(false);
 		} else if (e.key == "p") {
@@ -391,7 +404,7 @@
 	class:markdown-rendered={true}
 	bind:clientWidth={containerWidth}
 	bind:this={container}
-	on:keypress={handleKeypress}
+	on:keydown={handleKeydown}
 	on:change={handleStepChange}
 	role="document"
 >
@@ -414,7 +427,7 @@
 				singleColumn={true}
 				app={plugin}
 				{file}
-				{view}
+				{renderComponent}
 			/>
 		</RecipeCardOneColumn>
 	{:else if parsedRecipe?.sections.length <= 3}
@@ -439,7 +452,7 @@
 				singleColumn={false}
 				app={plugin}
 				{file}
-				{view}
+				{renderComponent}
 			/>
 		</RecipeCardTwoColumn>
 	{:else}
@@ -461,7 +474,7 @@
 				singleColumn={false}
 				app={plugin}
 				{file}
-				{view}
+				{renderComponent}
 			/>
 		</RecipeCardSplitSteps>
 	{/if}

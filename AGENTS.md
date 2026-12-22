@@ -2,7 +2,7 @@
 
 ## Project
 
-Obsidian community plugin (`recipe-view`). Converts markdown notes into interactive recipe cards. Single-package repo — no workspaces.
+Obsidian community plugin (`recipe-cards`, "Recipe cards"; fork of `recipe-view`). Converts markdown notes into interactive recipe cards. Single-package repo — no workspaces.
 
 Stack: TypeScript + Svelte 4, bundled with esbuild, tested with Jest (ts-jest).
 
@@ -20,7 +20,8 @@ Recommended verification order: `lint -> build -> test`. The `build` script runs
 - `src/main.ts` — plugin entrypoint (Obsidian `Plugin` subclass)
 - `src/quantities.ts` — quantity parsing/scaling logic (the core non-UI code)
 - `src/parsing.ts` — recipe markdown parsing
-- `src/recipe-view.ts` — custom Obsidian view registration
+- `src/recipe-view.ts` — the custom Obsidian view (view type `recipe-cards`); find bar, search-result reveal, re-render on external edits
+- `src/find.ts` / `src/FindBar.svelte` — find-in-recipe matching and highlighting (CSS Custom Highlight API; never mutates the DOM)
 - `src/*.svelte` — UI components (recipe cards, selectors, ingredient lists)
 - `src/store.ts` — Svelte writable store holding plugin reference
 - `src/quantities.test.ts` and `src/frontmatter.test.ts` — test files covering quantity matching/formatting and frontmatter rewriting
