@@ -3,7 +3,7 @@
 	"name": "Recipe cards",
 	"version": "1.0.0",
 	"minAppVersion": "1.4.0",
-	"description": "View your notes as interactive recipe cards while you cook, with scaling and unit conversion.",
+	"description": "Cook from your notes as interactive recipe cards: scale servings, convert metric, imperial and US units and °C/°F, check off ingredients, track steps, and save scaled quantities back to the note.",
 	"author": "Bytex",
 	"authorUrl": "https://github.com/bytex222",
 	"isDesktopOnly": false

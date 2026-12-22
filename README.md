@@ -2,7 +2,7 @@
 
 <img src="docs/_static/Whisk.png" style="width:200px">
 
-# 🧑‍🍳 Recipe cards 🥘
+# Recipe cards
 
 <a href="https://github.com/bytex222/obsidian-recipe-view/releases/latest">![Obsidian release version badge](https://img.shields.io/github/v/release/bytex222/obsidian-recipe-view?logo=obsidian&color=rgb(125%2C58%2C237))</a>
 <a href="https://github.com/bytex222/obsidian-recipe-view/blob/master/LICENSE">![License](https://img.shields.io/github/license/bytex222/obsidian-recipe-view?color=blue)</a>
@@ -20,21 +20,26 @@
 Store, write, and manage your recipes in as regular Obsidian notes in **portable, future-proof markdown**, then view them as a gorgeous **interactive recipe card** when it's time to cook in the kitchen.
 
 **Features include:**
-- 📒 Works with your recipes as-is, in whatever format you like to write them
-- 🎨 Strives for maximum compatability with custom themes
-- 🌈 Lets you use all the markdown that works in the rest of your vault
-- ⚖️ Scales the quantities in your recipes easily, and converts between metric, imperial and US units and °C/°F
-- 🔎 Find text in the card with Ctrl/Cmd+F, and jump straight to search results
-* ⚙️ Can split your recipes into two columns or separate ingredients out by step, for easier reference while cooking
-- ✅ Makes ingredient lists cross-out-able
-- 📌 Lets you highlight steps to keep track of where you're up to
-- 📱 Works on phones and tablets
+- Works with your recipes as-is, in whatever format you like to write them
+- Strives for maximum compatability with custom themes
+- Lets you use all the markdown that works in the rest of your vault
+- Scales recipes by servings, starting from the `servings` in your note, with quick +/- buttons
+- Converts between metric, imperial and US units and between °C and °F, or shows quantities as written
+- Saves the scaled or converted quantities back into the note with "Set as default"
+- Records when you last made a recipe
+- Opens notes with your recipe tag as cards automatically
+- Shows the recipe's image and properties in the header, and opens images full size
+- Find text in the card with Ctrl/Cmd+F, and jump straight to search results
+- Can split your recipes into two columns or separate ingredients out by step, for easier reference while cooking
+- Makes ingredient lists cross-out-able
+- Lets you highlight steps to keep track of where you're up to
+- Works on phones and tablets
 
 **Why keep your recipes in Obsidian?**
-- 🗃 Portable and future-proof markdown
-- 📝 Everything is a note – keep your nicely formatted recipes in the same folders as your scanned magazine clippings
-- 🌏 Cross-link and tag your recipes, link them to notes on technique, keep a baking log in your daily notes, or use Dataview or Kanban to plan out your cooking
-- ☁️ Write them on your laptop, check ingredients in the store on your phone, and cook from them in the kitchen with your iPad
+- Portable and future-proof markdown
+- Everything is a note – keep your nicely formatted recipes in the same folders as your scanned magazine clippings
+- Cross-link and tag your recipes, link them to notes on technique, keep a baking log in your daily notes, or use Dataview or Kanban to plan out your cooking
+- Write them on your laptop, check ingredients in the store on your phone, and cook from them in the kitchen with your iPad
 
 ## Installation
 This plugin can be installed using the usual [Obsidian community plugins browser](obsidian://show-plugin?id=recipe-cards).
