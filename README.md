@@ -2,15 +2,11 @@
 
 <img src="docs/_static/Whisk.png" style="width:200px">
 
-# 🧑‍🍳 Obsidian Recipe View 🥘
+# 🧑‍🍳 Recipe cards 🥘
 
-<a href="https://github.com/lachholden/obsidian-recipe-view/releases/latest">![Obsidian release version badge](https://img.shields.io/github/v/release/lachholden/obsidian-recipe-view?logo=obsidian&color=rgb(125%2C58%2C237))</a>
-<a href="https://github.com/lachholden/obsidian-recipe-view/blob/release/LICENSE">![License](https://img.shields.io/github/license/lachholden/obsidian-recipe-view?color=blue)</a>
-<a href="https://github.com/lachholden/obsidian-recipe-view/actions/workflows/npm_build.yml">![Build status](https://img.shields.io/github/actions/workflow/status/lachholden/obsidian-recipe-view/npm_build.yml)</a>
-[![Documentation Status](https://readthedocs.org/projects/obsidian-recipe-view/badge/?version=latest)](https://obsidian-recipe-view.readthedocs.io/en/latest/?badge=latest)
-
-
-<a href='https://ko-fi.com/L4L5PUX5B' target='_blank'><img height='36' style='border:0px;height:36px;' src='https://storage.ko-fi.com/cdn/kofi3.png?v=3' border='0' alt='Buy Me a Coffee at ko-fi.com' /></a>
+<a href="https://github.com/mfdavies7/obsidian-recipe-view/releases/latest">![Obsidian release version badge](https://img.shields.io/github/v/release/mfdavies7/obsidian-recipe-view?logo=obsidian&color=rgb(125%2C58%2C237))</a>
+<a href="https://github.com/mfdavies7/obsidian-recipe-view/blob/master/LICENSE">![License](https://img.shields.io/github/license/mfdavies7/obsidian-recipe-view?color=blue)</a>
+<a href="https://github.com/mfdavies7/obsidian-recipe-view/actions/workflows/npm_build.yml">![Build status](https://img.shields.io/github/actions/workflow/status/mfdavies7/obsidian-recipe-view/npm_build.yml)</a>
 
 *Bring Obsidian with you into the kitchen*
 
@@ -27,7 +23,8 @@ Store, write, and manage your recipes in as regular Obsidian notes in **portable
 - 📒 Works with your recipes as-is, in whatever format you like to write them
 - 🎨 Strives for maximum compatability with custom themes
 - 🌈 Lets you use all the markdown that works in the rest of your vault
-- ⚖️ Scales the quantities in your recipes easily
+- ⚖️ Scales the quantities in your recipes easily, and converts between metric, imperial and US units and °C/°F
+- 🔎 Find text in the card with Ctrl/Cmd+F, and jump straight to search results
 * ⚙️ Can split your recipes into two columns or separate ingredients out by step, for easier reference while cooking
 - ✅ Makes ingredient lists cross-out-able
 - 📌 Lets you highlight steps to keep track of where you're up to
@@ -40,17 +37,18 @@ Store, write, and manage your recipes in as regular Obsidian notes in **portable
 - ☁️ Write them on your laptop, check ingredients in the store on your phone, and cook from them in the kitchen with your iPad
 
 ## Installation
-This plugin can be installed using the usual [Obsidian community plugins browser](obsidian://show-plugin?id=recipe-view).
+This plugin can be installed using the usual [Obsidian community plugins browser](obsidian://show-plugin?id=recipe-cards).
 
-Beta versions can also be installed using [BRAT](https://github.com/TfTHacker/obsidian42-brat). Just add the URL `https://github.com/lachholden/obsidian-recipe-view` as a beta plugin.
+Beta versions can also be installed using [BRAT](https://github.com/TfTHacker/obsidian42-brat). Just add the URL `https://github.com/mfdavies7/obsidian-recipe-view` as a beta plugin.
 
 ## Documentation
-To learn how to use the plugin, **[read the documentation here!](https://obsidian-recipe-view.readthedocs.io/)**
+To learn how to use the plugin, **[read the documentation here!](docs/usage/)**
 
 ## Additional settings
 The [Style Settings](https://github.com/mgmeyers/obsidian-style-settings) plugin will let you configure aspects of how the recipe card appears.
 
 ## Attribution
+- Recipe cards is a fork of [Recipe View](https://github.com/lachsh/obsidian-recipe-view) by Lachlan Holden and its contributors, used under the MIT License. It can be installed alongside the original.
 - Recipes used in the screenshot examples
     - [Tasty.co's Chewy Chocolate Chip Cookies  ](https://tasty.co/recipe/the-best-chewy-chocolate-chip-cookies)
     - [Leite's Culinaria's Pastéis de Nata / Portuguese Custard Tarts](https://leitesculinaria.com/7759/recipes-pasteis-de-nata.html)

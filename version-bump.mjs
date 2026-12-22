@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 
 const targetVersion = process.env.npm_package_version;
 
@@ -7,6 +7,14 @@ let manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
 const { minAppVersion } = manifest;
 manifest.version = targetVersion;
 writeFileSync("manifest.json", JSON.stringify(manifest, null, "\t"));
+
+// keep the BRAT beta manifest in step
+if (existsSync("manifest-beta.json")) {
+	const beta = JSON.parse(readFileSync("manifest-beta.json", "utf8"));
+	beta.version = targetVersion;
+	beta.minAppVersion = minAppVersion;
+	writeFileSync("manifest-beta.json", JSON.stringify(beta, null, "\t"));
+}
 
 // update versions.json with target version and minAppVersion from manifest.json
 let versions = JSON.parse(readFileSync("versions.json", "utf8"));

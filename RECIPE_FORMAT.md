@@ -1,10 +1,10 @@
 # Recipe Format Prompt
 
-Use the following prompt to have an LLM write recipe notes that the Obsidian `recipe-view` plugin parses correctly:
+Use the following prompt to have an LLM write recipe notes that the Obsidian Recipe cards plugin (`recipe-cards`) parses correctly:
 
 ---
 
-You are writing recipe notes for the Obsidian `recipe-view` plugin. Format each recipe so every feature of the recipe card works correctly. Follow these rules exactly.
+You are writing recipe notes for the Obsidian Recipe cards plugin (`recipe-cards`). Format each recipe so every feature of the recipe card works correctly. Follow these rules exactly.
 
 ## Frontmatter
 
