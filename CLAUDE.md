@@ -65,6 +65,16 @@ After sectioning, the parser walks text nodes and mounts `ScaledQuantity` / `Sca
 - Frontmatter edits go through the string-based helpers in `src/frontmatter.ts`.
 - After `vault.modify`, the card waits for the metadata cache `changed` event (200 ms timeout) before re-rendering, so it reads the fresh `servings`.
 
+### Export (PNG / PSD cards, PDF page)
+
+`RecipeView.exportCard()` saves the card as 6 × 4 inch cards (7200 × 4800 at 1200 PPI), recreating the user's reference PSD.
+
+- `parseRecipeMarkdown` records each top-level block's routing in `exportBlocks`, and passes `exportIndex` so the mounted component carries `data-export-index`. Export reads the **mounted DOM**, so the card shows on-screen servings and units.
+- `card-layout.ts` builds the card content and paginates it, adding cards titled "(cont.)". `card-render.ts` draws on any 2D context, and `card-psd.ts` writes the layered PSD with `ag-psd`. All three take canvases and measurement as parameters, so they run outside Obsidian. `card-export.ts` provides the DOM, the font and vault I/O.
+- The full-page PDF (Letter, 300 DPI) is styled like the view: `page-layout.ts` turns the same source blocks plus the title block's properties and thumbnail (read from the DOM) into draw ops in two columns, and `page-pdf.ts` writes them as PDF text in the standard Helvetica fonts via the hand-written `pdf.ts`. `pdf-fonts.ts` holds Helvetica's WinAnsi widths, and layout measures with them, so line breaks match the PDF exactly. Only the thumbnail goes through a canvas, to crop it and encode it as JPEG.
+- `card-template.ts` holds the template geometry and the ornament paths copied from the reference PSD; the divider shapes are relative to the divider's x.
+- The Adamina font (`assets/fonts`, OFL) is bundled through esbuild's binary loader.
+
 ### Conventions
 
 - Read frontmatter with `getProperty` and compare tags with `normalizeKey` (`src/properties.ts`). Property names and tags match regardless of case, spaces, dashes and underscores.

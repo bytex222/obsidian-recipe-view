@@ -3,6 +3,7 @@ import { DEFAULT_UNIT, UnitSystem, setUnitConfig, CUP_SPOON_PRESETS, isValidUnit
 import { DEFAULT_HEADING_ROUTING, HeadingRoutingSettings, isValidHeadingRegex, migrateHeadingSettings } from './headings';
 
 import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
+import type { CardExportFormat } from './card-export';
 import { getProperty, normalizeKey } from './properties';
 import store from './store';
 import { WHISK_SVG } from './whisk';
@@ -23,6 +24,8 @@ interface RecipeViewPluginSettings extends HeadingRoutingSettings {
 	tspMl: number;
 	tag: string;
 	convertCookingTemps: boolean;
+	/** Vault folder recipe card exports are written to. */
+	exportFolder: string;
 }
 
 const ALL_SYSTEMS = [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US];
@@ -69,6 +72,7 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	tspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tspMl,
 	tag: '',
 	convertCookingTemps: false,
+	exportFolder: 'Recipe card exports',
 }
 
 export default class RecipeViewPlugin extends Plugin {
@@ -120,6 +124,28 @@ export default class RecipeViewPlugin extends Plugin {
 				if (!checking) view.openFind();
 				return true;
 			},
+		});
+
+		const exportCommand = (format: CardExportFormat) => (checking: boolean) => {
+			const view = this.app.workspace.getActiveViewOfType(RecipeView);
+			if (!view?.file) return false;
+			if (!checking) view.exportCard(format);
+			return true;
+		};
+		this.addCommand({
+			id: "export-recipe-card-png",
+			name: "Export recipe card as image (PNG)",
+			checkCallback: exportCommand("png"),
+		});
+		this.addCommand({
+			id: "export-recipe-card-psd",
+			name: "Export recipe card as Photoshop file (PSD)",
+			checkCallback: exportCommand("psd"),
+		});
+		this.addCommand({
+			id: "export-recipe-page-pdf",
+			name: "Export recipe as full page (PDF)",
+			checkCallback: exportCommand("pdf"),
 		});
 
 		// This adds a settings tab so the user can configure various aspects of the plugin
@@ -596,6 +622,23 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 					.onChange(async (value) => {
 						this.plugin.settings.tag = value; // Update the setting
 						await this.save(); // Save the setting
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Recipe card export")
+			.setHeading();
+
+		new Setting(containerEl)
+			.setName('Export folder')
+			.setDesc('Vault folder that exported recipe cards (PNG or PSD) and full pages (PDF) are saved to, named after the note. Exporting again replaces the earlier files. Leave blank for the vault root.')
+			.addText((text) =>
+				text
+					.setPlaceholder('Recipe card exports')
+					.setValue(this.plugin.settings.exportFolder)
+					.onChange(async (value) => {
+						this.plugin.settings.exportFolder = value.trim();
+						await this.save();
 					})
 			);
 	}

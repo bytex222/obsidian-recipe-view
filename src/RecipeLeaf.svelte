@@ -3,6 +3,8 @@
 
 	export let childNodesOf: HTMLElement;
 	export let asTag: string;
+	/** Set on top-level blocks so card export can find them. */
+	export let exportIndex: number | undefined = undefined;
 
 	let root: HTMLElement;
 
@@ -25,4 +27,4 @@
 	});
 </script>
 
-<svelte:element this={asTag} bind:this={root} />
+<svelte:element this={asTag} bind:this={root} data-export-index={exportIndex} />

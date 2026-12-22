@@ -12,6 +12,7 @@ Features overview
 * ⚙️ Can :ref:`split your recipes into two columns<Side column sections>` or :ref:`separate ingredients out by step<Split steps>`, for easier reference while cooking
 * ✅ Makes :ref:`ingredient lists cross-out-able<Checkable ingredient lists>`
 * 📌 Lets you :ref:`highlight steps<Selectable step lists>` to keep track of where you're up to
+* 🖨 :ref:`Exports printable 6 × 4 recipe cards<Exporting recipe cards>` as PNG images or layered Photoshop files, or full pages as PDF
 * 📱 Works on phones and tablets
 
 **Why keep your recipes in Obsidian?**

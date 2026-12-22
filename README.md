@@ -33,6 +33,7 @@ Store, write, and manage your recipes in as regular Obsidian notes in **portable
 - Can split your recipes into two columns or separate ingredients out by step, for easier reference while cooking
 - Makes ingredient lists cross-out-able
 - Lets you highlight steps to keep track of where you're up to
+- Exports printable 6 × 4 inch recipe cards as PNG images or layered Photoshop (PSD) files, or a full Letter page as a PDF
 - Works on phones and tablets
 
 **Why keep your recipes in Obsidian?**
@@ -54,6 +55,8 @@ The [Style Settings](https://github.com/mgmeyers/obsidian-style-settings) plugin
 
 ## Attribution
 - Recipe cards is a fork of [Recipe View](https://github.com/lachsh/obsidian-recipe-view) by Lachlan Holden and its contributors, used under the MIT License. It can be installed alongside the original.
+- Exported cards are set in [Adamina](https://fonts.google.com/specimen/Adamina) by Cyreal, bundled under the SIL Open Font License 1.1 (see `assets/fonts/OFL.txt`).
+- PSD files are written with [ag-psd](https://github.com/Agamnentzar/ag-psd) by Agamnentzar, used under the MIT License.
 - Recipes used in the screenshot examples
     - [Tasty.co's Chewy Chocolate Chip Cookies  ](https://tasty.co/recipe/the-best-chewy-chocolate-chip-cookies)
     - [Leite's Culinaria's Pastéis de Nata / Portuguese Custard Tarts](https://leitesculinaria.com/7759/recipes-pasteis-de-nata.html)

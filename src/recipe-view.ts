@@ -1,8 +1,9 @@
 import RecipeViewPlugin from "./main";
-import { Component, EditableFileView, Keymap, Scope, TFile, WorkspaceLeaf, debounce } from "obsidian";
+import { Component, EditableFileView, Keymap, Menu, Notice, Scope, TFile, WorkspaceLeaf, debounce } from "obsidian";
 import RecipeCard from "./RecipeCard.svelte"
 import FindBar from "./FindBar.svelte";
-import { parseRecipeMarkdown } from "./parsing";
+import { ParsedRecipe, parseRecipeMarkdown } from "./parsing";
+import { CardExportFormat, exportRecipeCards, exportRecipePage } from "./card-export";
 import { parseImageProperty } from "./images";
 import { openImageZoom, closeImageZoom } from "./lightbox";
 import { UnitSystem } from "./quantities";
@@ -23,6 +24,10 @@ interface RevealState {
 export class RecipeView extends EditableFileView {
     plugin: RecipeViewPlugin
     content?: RecipeCard
+
+    /** The recipe the current card was built from. */
+    private parsedRecipe: ParsedRecipe | null = null;
+    private exporting = false;
 
     /** Owns everything MarkdownRenderer creates for the current card. */
     private renderComponent: Component | null = null;
@@ -67,6 +72,23 @@ export class RecipeView extends EditableFileView {
     }
 
     async onOpen() {
+        this.addAction("download", "Export recipe", (evt) => {
+            const menu = new Menu();
+            menu.addItem((item) => item
+                .setTitle("Export as image (PNG)")
+                .setIcon("image")
+                .onClick(() => this.exportCard("png")));
+            menu.addItem((item) => item
+                .setTitle("Export as Photoshop file (PSD)")
+                .setIcon("layers")
+                .onClick(() => this.exportCard("psd")));
+            menu.addSeparator();
+            menu.addItem((item) => item
+                .setTitle("Export as full page (PDF)")
+                .setIcon("file-text")
+                .onClick(() => this.exportCard("pdf")));
+            menu.showAtMouseEvent(evt);
+        });
         this.addAction("bookmark", "Set recipe state as default", () => {
             this.content?.setAsDefault();
         });
@@ -130,6 +152,7 @@ export class RecipeView extends EditableFileView {
         this.clearRevealHighlight();
         this.content?.$destroy();
         this.content = undefined;
+        this.parsedRecipe = null;
         if (this.renderComponent) this.removeChild(this.renderComponent);
         this.renderComponent = null;
     }
@@ -293,7 +316,42 @@ export class RecipeView extends EditableFileView {
         });
         if (previousComponent) this.removeChild(previousComponent);
         this.renderComponent = renderComponent;
+        this.parsedRecipe = parsedRecipe;
         this.renderedText = text;
+    }
+
+    /**
+     * Save the recipe as it is shown (servings, units) in the export folder,
+     * named after the note: as 6 × 4 inch cards (PNG, PSD) or a Letter page (PDF).
+     */
+    async exportCard(format: CardExportFormat) {
+        const file = this.file;
+        const recipe = this.parsedRecipe;
+        if (!file || !recipe || this.exporting) return;
+        this.exporting = true;
+        const progress = new Notice(`Exporting ${file.basename}…`, 0);
+        try {
+            const request = {
+                root: this.contentEl,
+                title: recipe.title || file.basename,
+                blocks: recipe.exportBlocks,
+                folder: this.plugin.settings.exportFolder,
+                baseName: file.basename,
+            };
+            const paths = format === "pdf"
+                ? [await exportRecipePage(this.app, request)]
+                : await exportRecipeCards(this.app, { ...request, format });
+            progress.hide();
+            new Notice(paths.length === 1
+                ? `Exported ${paths[0]}`
+                : `Exported ${paths.length} cards:\n${paths.join("\n")}`);
+        } catch (e) {
+            progress.hide();
+            console.error("Recipe cards: export failed", e);
+            new Notice(`Couldn't export the recipe: ${e instanceof Error ? e.message : e}`);
+        } finally {
+            this.exporting = false;
+        }
     }
 
     private applyPendingReveal() {

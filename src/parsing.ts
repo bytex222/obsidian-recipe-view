@@ -11,6 +11,7 @@ import ScaledQuantity from "./ScaledQuantity.svelte";
 import ScaledTemperature from "./ScaledTemperature.svelte";
 import { ComponentType } from "svelte";
 import { HeadingRouter } from "./headings";
+import type { ExportBlockInfo } from "./card-layout";
 
 
 export interface ParsedRecipeComponent {
@@ -48,6 +49,8 @@ export interface ParsedRecipe {
     qtyScaleStore: Writable<Fraction>;
     quantityEntries: Array<QuantityEntry>;
     temperatureEntries: Array<TemperatureEntry>;
+    /** How each mounted block was routed, for exporting the recipe card. */
+    exportBlocks: Array<ExportBlockInfo>;
 }
 
 function parseForQty(
@@ -281,6 +284,7 @@ export function parseRecipeMarkdown(
         qtyScaleStore: writable(new Fraction(1)),
         quantityEntries: [],
         temperatureEntries: [],
+        exportBlocks: [],
     };
 
     MarkdownRenderer.render(plugin.app, text, result.renderedMarkdownParent, path, component);
@@ -291,6 +295,7 @@ export function parseRecipeMarkdown(
     const headingRouter = new HeadingRouter(plugin.settings);
 
     let currentSection = 0;
+    let exportIndex = 0;
 
     for (let i = 0; i < result.renderedMarkdownParent.children.length; i++) {
         const item = result.renderedMarkdownParent.children.item(i)!;
@@ -346,11 +351,24 @@ export function parseRecipeMarkdown(
         const { display, column } = headingRouter.route(item.nodeName);
         const currentColumn = column == "left" ? "sideComponents" : "mainComponents";
         const isList = item.nodeName == "UL" || item.nodeName == "OL";
+        const headingLevel = item.nodeName.match(/^H([1-6])$/)?.[1];
+
+        // Tagged on the mounted component so card export can read what it shows.
+        const exportInfo: ExportBlockInfo = {
+            index: exportIndex++,
+            role: isList && display != "text" ? display : headingLevel ? "heading" : "text",
+            column,
+        };
+        if (headingLevel) {
+            exportInfo.level = parseInt(headingLevel);
+            exportInfo.structural = headingRouter.matchesRouting(item.textContent || "");
+        }
+        result.exportBlocks.push(exportInfo);
 
         if (isList && display == "ingredients") {
             result.sections[currentSection][currentColumn].push({
                 type: CheckableIngredientList,
-                props: { list: item, bullets: plugin.settings.showBulletsTwoColumn },
+                props: { list: item, bullets: plugin.settings.showBulletsTwoColumn, exportIndex: exportInfo.index },
                 origIndex: i,
             });
             continue;
@@ -362,6 +380,7 @@ export function parseRecipeMarkdown(
                 props: {
                     list: item,
                     radioName: radioName,
+                    exportIndex: exportInfo.index,
                 },
                 origIndex: i,
             });
@@ -375,7 +394,7 @@ export function parseRecipeMarkdown(
             calloutWrapper.appendChild(item);
             result.sections[currentSection][currentColumn].push({
                 type: RecipeLeaf,
-                props: { childNodesOf: calloutWrapper, asTag: "div" },
+                props: { childNodesOf: calloutWrapper, asTag: "div", exportIndex: exportInfo.index },
                 origIndex: i,
             });
             // because we reparented the callout, if we don't fix the index it'll skip
@@ -387,7 +406,7 @@ export function parseRecipeMarkdown(
         // Add current item to current column
         result.sections[currentSection][currentColumn].push({
             type: RecipeLeaf,
-            props: { childNodesOf: item, asTag: item.nodeName },
+            props: { childNodesOf: item, asTag: item.nodeName, exportIndex: exportInfo.index },
             origIndex: i,
         });
     }

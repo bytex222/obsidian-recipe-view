@@ -3,6 +3,8 @@
 
 	export let list: HTMLOListElement;
 	export let radioName: string;
+	/** Lets card export find this list. */
+	export let exportIndex: number | undefined = undefined;
 
 	function olChildren() {
 		return list.children;
@@ -24,7 +26,7 @@
 	}
 </script>
 
-<div>
+<div data-export-index={exportIndex}>
 	<ol class="recipe-mutex-select">
 		{#each olChildren() as _, i}
 			<li>

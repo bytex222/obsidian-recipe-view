@@ -3,6 +3,8 @@
 
 	export let list: HTMLUListElement;
 	export let bullets: boolean;
+	/** Lets card export find this list. */
+	export let exportIndex: number | undefined = undefined;
 
 	function isChecked(index: number): boolean {
 		return (
@@ -43,7 +45,7 @@
 	}
 </script>
 
-<div>
+<div data-export-index={exportIndex}>
 	<ul class:bullets>
 		{#each list.children as _, i}
 			<li>

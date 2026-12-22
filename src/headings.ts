@@ -90,6 +90,11 @@ export class HeadingRouter {
 		this.openHeadings.push({ level, display, column });
 	}
 
+	/** Whether a heading's text matches any of the routing patterns. */
+	matchesRouting(text: string): boolean {
+		return [this.ingredients, this.steps, this.left, this.right].some((re) => re?.test(text) ?? false);
+	}
+
 	/** Route a block, identified by its uppercase DOM node name (e.g. `UL`). */
 	route(nodeName: string): ContentRoute {
 		const beforeAnyHeading = this.openHeadings.length === 0;
