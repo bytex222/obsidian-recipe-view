@@ -24,3 +24,6 @@ data.json
 # Jest coverage
 coverage
 /Input Recipes
+
+# Local deploy target (see deploy.mjs)
+deploy.config.json

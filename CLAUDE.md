@@ -11,6 +11,7 @@ Obsidian community plugin (id `recipe-cards`, "Recipe cards"; a fork of lachsh/o
 - `npm run dev`: esbuild watch mode. There is no hot reload, so reload the plugin in Obsidian to see changes.
 - `npm run lint`: ESLint over `src`.
 - `npm run build`: `svelte-check`, then `tsc -noEmit`, then the production bundle. This is the only type-check; there is no standalone script.
+- `npm run deploy`: builds, then copies `main.js`, `manifest.json` and `styles.css` into the test vault set by `OBSIDIAN_VAULT` or `deploy.config.json` (gitignored). `-- --no-build` skips the build. Leaves the vault's `data.json` alone.
 - `npm run test`: all Jest tests.
 - `npm run test -- --testNamePattern="pattern"`: tests matching a name.
 - `npx jest src/quantities.test.ts`: a single test file.
