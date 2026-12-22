@@ -89,60 +89,79 @@
 </div>
 <style>
 	.scale-block {
+		box-sizing: border-box;
 		width: 100%;
+		max-width: 100%;
 		font-size: var(--font-smaller);
 		background-color: var(--background-secondary);
 		padding: var(--size-4-2);
 		margin-block-end: var(--size-4-4);
 		border-radius: var(--radius-s);
 		color: var(--text-muted);
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: var(--size-4-1);
 	}
 	.scale-rows {
+		/* Label column shrinks first; the controls column is fixed-shape so */
+		/* every row's buttons and boxes line up. */
 		display: grid;
-		grid-template-columns: max-content max-content;
+		grid-template-columns: minmax(0, max-content) minmax(0, max-content);
 		justify-content: center;
 		align-items: center;
 		column-gap: var(--size-4-2);
 		row-gap: var(--size-4-1);
-		width: 100%;
 	}
 	.scale-row {
 		display: contents;
 	}
 	.row-label {
-		min-width: var(--size-4-16);
+		min-width: 0;
 		text-align: right;
 		color: var(--text-muted);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.row-controls {
-		display: flex;
-		align-items: center;
-		gap: 0;
+		display: grid;
+		grid-template-columns: var(--size-4-8) minmax(2.5em, var(--size-4-16)) var(--size-4-8);
+		align-items: stretch;
+		height: var(--size-4-8);
+		min-width: 0;
+	}
+	/* Reset theme button/input chrome so all three parts share one box model. */
+	.step-btn,
+	.row-controls input {
+		box-sizing: border-box;
+		height: 100%;
+		margin: 0;
+		box-shadow: none;
+		font-size: var(--font-smaller);
 	}
 	.step-btn {
 		background: var(--background-modifier-hover);
 		border: none;
 		cursor: pointer;
-		font-size: var(--font-smaller);
-		width: var(--size-4-8);
-		height: var(--size-4-8);
+		width: 100%;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		border-radius: var(--radius-s);
 		color: var(--text-normal);
 		padding: 0;
+	}
+	.step-btn:first-child {
+		border-radius: var(--radius-s) 0 0 var(--radius-s);
+	}
+	.step-btn:last-child {
+		border-radius: 0 var(--radius-s) var(--radius-s) 0;
 	}
 	.step-btn:hover {
 		background: var(--background-modifier-border);
 	}
-	input {
-		width: var(--size-4-16);
+	.row-controls input {
+		width: 100%;
+		min-width: 0;
+		padding: 0 var(--size-2-1);
 		border: none;
+		border-radius: 0;
 		background-color: hsla(
 			var(--accent-h),
 			var(--accent-s),
@@ -150,20 +169,28 @@
 			var(--selected-step-alpha)
 		);
 		text-align: center;
-		font-size: var(--font-smaller);
-		height: var(--size-4-8);
-		border-radius: 0;
+		-moz-appearance: textfield;
+		appearance: textfield;
+	}
+	/* Spinner arrows eat the box's width on desktop; the -/+ buttons do the job. */
+	.row-controls input::-webkit-outer-spin-button,
+	.row-controls input::-webkit-inner-spin-button {
+		-webkit-appearance: none;
+		margin: 0;
 	}
 	.reset-default {
-		width: 100%;
 		box-sizing: border-box;
+		width: 100%;
+		height: auto;
+		margin: 0;
+		box-shadow: none;
 		text-align: center;
 		background: none;
 		border: none;
 		color: var(--text-muted);
 		font-size: var(--font-smallest);
 		cursor: pointer;
-		padding: 0 var(--size-4-2);
+		padding: var(--size-2-1) var(--size-4-2);
 	}
 	.reset-default:hover {
 		color: var(--text-normal);
