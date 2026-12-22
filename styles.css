@@ -118,3 +118,11 @@ settings:
   display: flex;
   gap: var(--size-2-1);
 }
+
+/* Import recipe from the web */
+.recipe-import-modal .setting-item-control input[type="text"] {
+  width: 100%;
+}
+.recipe-import-modal .mod-warning {
+  color: var(--text-error);
+}

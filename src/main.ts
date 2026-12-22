@@ -4,6 +4,7 @@ import { DEFAULT_HEADING_ROUTING, HeadingRoutingSettings, isValidHeadingRegex, m
 
 import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
 import type { CardExportFormat } from './card-export';
+import { ImportRecipeModal } from './import-modal';
 import { getProperty, normalizeKey } from './properties';
 import store from './store';
 import { WHISK_SVG } from './whisk';
@@ -26,6 +27,8 @@ interface RecipeViewPluginSettings extends HeadingRoutingSettings {
 	convertCookingTemps: boolean;
 	/** Vault folder recipe card exports are written to. */
 	exportFolder: string;
+	/** Vault folder recipes imported from the web are saved to. */
+	importFolder: string;
 }
 
 const ALL_SYSTEMS = [UnitSystem.METRIC, UnitSystem.IMPERIAL, UnitSystem.IMPERIAL_US];
@@ -73,6 +76,7 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	tag: '',
 	convertCookingTemps: false,
 	exportFolder: 'Recipe card exports',
+	importFolder: 'Imported recipes',
 }
 
 export default class RecipeViewPlugin extends Plugin {
@@ -108,6 +112,12 @@ export default class RecipeViewPlugin extends Plugin {
 		this.addRibbonIcon("recipe-whisk", "Toggle recipe view", () => {
 			this.toggleView(false);
 		});
+		// Registered straight after the whisk so it sits just below it in the ribbon.
+		const openImport = () => new ImportRecipeModal(this.app, {
+			folder: this.settings.importFolder,
+			tag: this.settings.tag,
+		}).open();
+		this.addRibbonIcon("globe", "Import recipe from the web", openImport);
 
 		this.addCommand({
 			id: "toggle-recipe-view",
@@ -141,6 +151,11 @@ export default class RecipeViewPlugin extends Plugin {
 			id: "export-recipe-card-psd",
 			name: "Export recipe card as Photoshop file (PSD)",
 			checkCallback: exportCommand("psd"),
+		});
+		this.addCommand({
+			id: "import-recipe-from-web",
+			name: "Import recipe from a web page",
+			callback: openImport,
 		});
 		this.addCommand({
 			id: "export-recipe-page-pdf",
@@ -638,6 +653,23 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 					.setValue(this.plugin.settings.exportFolder)
 					.onChange(async (value) => {
 						this.plugin.settings.exportFolder = value.trim();
+						await this.save();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName("Recipe import")
+			.setHeading();
+
+		new Setting(containerEl)
+			.setName('Import folder')
+			.setDesc('Vault folder that recipes imported from web pages are saved to, named after the recipe. Imported notes get the recipe tag above, so they open as recipes. Leave blank for the vault root.')
+			.addText((text) =>
+				text
+					.setPlaceholder('Imported recipes')
+					.setValue(this.plugin.settings.importFolder)
+					.onChange(async (value) => {
+						this.plugin.settings.importFolder = value.trim();
 						await this.save();
 					})
 			);

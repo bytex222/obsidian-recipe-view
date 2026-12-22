@@ -13,6 +13,7 @@ Features overview
 * ✅ Makes :ref:`ingredient lists cross-out-able<Checkable ingredient lists>`
 * 📌 Lets you :ref:`highlight steps<Selectable step lists>` to keep track of where you're up to
 * 🖨 :ref:`Exports printable 6 × 4 recipe cards<Exporting recipe cards>` as PNG images or layered Photoshop files, or full pages as PDF
+* 🌐 :ref:`Imports recipes from web pages<Importing recipes from the web>`
 * 📱 Works on phones and tablets
 
 **Why keep your recipes in Obsidian?**

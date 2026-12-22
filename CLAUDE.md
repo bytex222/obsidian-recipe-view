@@ -75,6 +75,10 @@ After sectioning, the parser walks text nodes and mounts `ScaledQuantity` / `Sca
 - `card-template.ts` holds the template geometry and the ornament paths copied from the reference PSD; the divider shapes are relative to the divider's x.
 - The Adamina font (`assets/fonts`, OFL) is bundled through esbuild's binary loader.
 
+### Recipe import
+
+`recipe-import.ts` (pure) finds the schema.org Recipe in a page's JSON-LD and writes a note in the `RECIPE_FORMAT.md` format, with the recipe tag and a guessed `units:`. The photo is downloaded to `<importFolder>/Images/<note name>.<ext>` (type sniffed from its bytes) and embedded at the top of the note as the thumbnail; if that fails the note gets the URL as `image:`. `import-modal.ts` fetches with `requestUrl` (no CORS) and saves to the `importFolder` setting. Pages without JSON-LD recipe data aren't supported.
+
 ### Conventions
 
 - Read frontmatter with `getProperty` and compare tags with `normalizeKey` (`src/properties.ts`). Property names and tags match regardless of case, spaces, dashes and underscores.

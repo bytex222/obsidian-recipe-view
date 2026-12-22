@@ -34,4 +34,5 @@ More details
    usage/formatting
    usage/scaling
    usage/exporting
+   usage/importing
    usage/shortcuts

@@ -34,6 +34,7 @@ Store, write, and manage your recipes in as regular Obsidian notes in **portable
 - Makes ingredient lists cross-out-able
 - Lets you highlight steps to keep track of where you're up to
 - Exports printable 6 × 4 inch recipe cards as PNG images or layered Photoshop (PSD) files, or a full Letter page as a PDF
+- Imports recipes from web pages into notes in the recipe format
 - Works on phones and tablets
 
 **Why keep your recipes in Obsidian?**
