@@ -13,7 +13,7 @@ Plugin installation
 
 This plugin can be installed using the usual Obsidian community plugins `here <obsidian://show-plugin?id=recipe-cards>`_.
 
-Beta versions can also be installed using `BRAT <https://github.com/TfTHacker/obsidian42-brat>`_ Just add the URL ``https://github.com/mfdavies7/obsidian-recipe-view`` as a beta plugin.
+Beta versions can also be installed using `BRAT <https://github.com/TfTHacker/obsidian42-brat>`_ Just add the URL ``https://github.com/bytex222/obsidian-recipe-view`` as a beta plugin.
 
 Activating the recipe view
 ==========================

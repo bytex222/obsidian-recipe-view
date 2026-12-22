@@ -27,7 +27,7 @@ html_static_path = ["_static"]
 html_theme_options = {
     "description": "Bring Obsidian with you into the kitchen.",
     "fixed_sidebar": "true",
-    "github_user": "mfdavies7",
+    "github_user": "bytex222",
     "github_repo": "obsidian-recipe-view",
     "github_button": "true",
     "github_type": "star",

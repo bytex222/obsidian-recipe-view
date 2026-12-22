@@ -4,9 +4,9 @@
 
 # 🧑‍🍳 Recipe cards 🥘
 
-<a href="https://github.com/mfdavies7/obsidian-recipe-view/releases/latest">![Obsidian release version badge](https://img.shields.io/github/v/release/mfdavies7/obsidian-recipe-view?logo=obsidian&color=rgb(125%2C58%2C237))</a>
-<a href="https://github.com/mfdavies7/obsidian-recipe-view/blob/master/LICENSE">![License](https://img.shields.io/github/license/mfdavies7/obsidian-recipe-view?color=blue)</a>
-<a href="https://github.com/mfdavies7/obsidian-recipe-view/actions/workflows/npm_build.yml">![Build status](https://img.shields.io/github/actions/workflow/status/mfdavies7/obsidian-recipe-view/npm_build.yml)</a>
+<a href="https://github.com/bytex222/obsidian-recipe-view/releases/latest">![Obsidian release version badge](https://img.shields.io/github/v/release/bytex222/obsidian-recipe-view?logo=obsidian&color=rgb(125%2C58%2C237))</a>
+<a href="https://github.com/bytex222/obsidian-recipe-view/blob/master/LICENSE">![License](https://img.shields.io/github/license/bytex222/obsidian-recipe-view?color=blue)</a>
+<a href="https://github.com/bytex222/obsidian-recipe-view/actions/workflows/npm_build.yml">![Build status](https://img.shields.io/github/actions/workflow/status/bytex222/obsidian-recipe-view/npm_build.yml)</a>
 
 *Bring Obsidian with you into the kitchen*
 
@@ -39,7 +39,7 @@ Store, write, and manage your recipes in as regular Obsidian notes in **portable
 ## Installation
 This plugin can be installed using the usual [Obsidian community plugins browser](obsidian://show-plugin?id=recipe-cards).
 
-Beta versions can also be installed using [BRAT](https://github.com/TfTHacker/obsidian42-brat). Just add the URL `https://github.com/mfdavies7/obsidian-recipe-view` as a beta plugin.
+Beta versions can also be installed using [BRAT](https://github.com/TfTHacker/obsidian42-brat). Just add the URL `https://github.com/bytex222/obsidian-recipe-view` as a beta plugin.
 
 ## Documentation
 To learn how to use the plugin, **[read the documentation here!](docs/usage/)**
