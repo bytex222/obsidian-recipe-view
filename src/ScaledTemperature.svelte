@@ -2,18 +2,20 @@
 	import { onDestroy } from "svelte";
 	import Fraction from "fraction.js";
 	import { convertTempValue, formatTempValue, tempUnitForSystem, TempUnit, UnitSystem } from "./quantities";
-	import store from "./store";
+	import { globalDisplay } from "./store";
+	import type { DisplayStores } from "./store";
 
 	export let values: Fraction[];
 	export let unit: TempUnit;
 	export let tempKey: string;
 	export let onOverrideChange: (key: string, unit: string | null) => void;
+	export let displayStores: DisplayStores = globalDisplay;
 
 	let displayStandard: UnitSystem;
-	const unsubSystem = store.unitSystem.subscribe((s) => (displayStandard = s));
+	const unsubSystem = displayStores.unitSystem.subscribe((s) => (displayStandard = s));
 
 	let localOverride: string | null = null;
-	const unsubOverrides = store.temperatureOverrides.subscribe((o) => (localOverride = o[tempKey] ?? null));
+	const unsubOverrides = displayStores.temperatureOverrides.subscribe((o) => (localOverride = o[tempKey] ?? null));
 
 	onDestroy(() => {
 		unsubSystem();

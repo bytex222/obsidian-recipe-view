@@ -5,7 +5,7 @@
  * (`card-psd.ts`). No DOM or Obsidian imports, so it runs in tests.
  */
 import { CornerArt, accentBounds, accentBox, drawAccent } from "./card-accent";
-import { AccentLocation, CardDesign, DividerStyle, LineStyle } from "./card-design";
+import { AccentLocation, CardDesign, DividerStyle, LINES_RANGE, LineStyle, TEXT_SIZE_RANGE } from "./card-design";
 import { INDEX, IndexCardLayout, IndexLayoutOptions, IndexTextBlock, indexTitleBaseline, layoutIndexCards, tabbedSegments } from "./card-index";
 import { BodyMetrics, CardContent, CardLayoutOptions, CardTextBlock, Measure, layoutCards, psdText } from "./card-layout";
 import {
@@ -100,10 +100,59 @@ function lineStyleOf(style: DividerStyle): LineStyle {
 
 // --- Two columns ---
 
-/** The two-column body text, scaled by the design's text size. */
+// --- Line spacing ---
+
+/** Whether a two-column card keeps the template's own baselines, which line up with its ornament. */
+function templateBaselines(design: CardDesign): boolean {
+	return design.ingredientsDivider.style === "ornament" && design.textLines.style === "none";
+}
+
+/**
+ * The height a full card's lines are counted over (first to last baseline,
+ * or the back of an index card's rules), and the line spacing at 100% text.
+ */
+function lineGrid(design: CardDesign): { span: number; base: number } {
+	if (design.layout === "index") return { span: INDEX.lastRule - INDEX.backFirstRule, base: INDEX.rules.spacing };
+	const first = templateBaselines(design) ? RIGHT_COLUMN.firstBaseline : PLAIN.firstBaseline;
+	return { span: BODY.lastBaseline - first, base: BODY.lineHeight };
+}
+
+/**
+ * Distance between lines: scaled with the text size when linked, otherwise
+ * spaced so a full card has the design's number of lines.
+ */
+export function lineSpacing(design: CardDesign): number {
+	const { span, base } = lineGrid(design);
+	if (design.font.linesLinked) return base * design.font.size / 100;
+	// A hair under the exact spacing, so the last line isn't lost to rounding.
+	return (span / (design.font.lines - 1)) * (1 - 1e-9);
+}
+
+/** How many lines a full card of the design has. */
+export function linesPerCard(design: CardDesign): number {
+	return Math.floor(lineGrid(design).span / lineSpacing(design)) + 1;
+}
+
+/**
+ * The text size (a whole percentage) whose linked spacing gives a full card
+ * `lines` lines, as near as the size range allows.
+ */
+export function textSizeForLines(design: CardDesign, lines: number): number {
+	const { span, base } = lineGrid(design);
+	const n = Math.min(LINES_RANGE.max, Math.max(LINES_RANGE.min, Math.round(lines)));
+	const count = (size: number) => Math.floor(span / (base * size / 100)) + 1;
+	let size = Math.floor((span / (n - 1) / base) * 100);
+	size = Math.min(TEXT_SIZE_RANGE.max, Math.max(TEXT_SIZE_RANGE.min, size));
+	// Largest size that still fits the lines.
+	while (size > TEXT_SIZE_RANGE.min && count(size) < n) size--;
+	return size;
+}
+
+// --- Two columns ---
+
+/** The two-column body text: the design's text size and line spacing. */
 export function columnsBody(design: CardDesign): BodyMetrics {
-	const scale = design.font.size / 100;
-	return { size: BODY.size * scale, lineHeight: BODY.lineHeight * scale };
+	return { size: BODY.size * design.font.size / 100, lineHeight: lineSpacing(design) };
 }
 
 function columnsTextLayer(name: string, block: CardTextBlock, font: FontInfo, measure: Measure, m: BodyMetrics): CardLayer {
@@ -143,8 +192,7 @@ function composeColumns(content: CardContent, { design, measure, art }: ComposeO
 	const hasAccent = design.accent.style !== "none";
 	const box = accentBox("columns", location);
 	// The template's two baselines line up with its divider ornament; anything else shares one.
-	const templateBaselines = design.ingredientsDivider.style === "ornament" && design.textLines.style === "none";
-	const firstBaseline = templateBaselines ? undefined : PLAIN.firstBaseline;
+	const firstBaseline = templateBaselines(design) ? undefined : PLAIN.firstBaseline;
 
 	/** Where the front card's title may go, clear of an accent beside it. */
 	const frontTitle = { left: 0, right: CARD_WIDTH };
@@ -252,10 +300,9 @@ function composeColumns(content: CardContent, { design, measure, art }: ComposeO
 
 // --- Index card ---
 
-/** The index card's writing, scaled by the design's text size: the rules move apart with it. */
+/** The index card's writing: the design's text size, and its rules spaced by the line spacing. */
 export function indexText(design: CardDesign): { size: number; spacing: number } {
-	const scale = design.font.size / 100;
-	return { size: INDEX.text.size * scale, spacing: INDEX.rules.spacing * scale };
+	return { size: INDEX.text.size * design.font.size / 100, spacing: lineSpacing(design) };
 }
 
 /** The nearest rule on the index card's grid at or below (`down`) or above (`up`) `y`. */

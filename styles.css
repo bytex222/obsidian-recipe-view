@@ -127,34 +127,6 @@ settings:
   color: var(--text-error);
 }
 
-/* Card design preview in the settings: stays in view while the controls below it scroll. */
-.recipe-card-preview {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: var(--size-4-2);
-  padding: var(--size-4-2) 0;
-  min-height: 120px;
-  background: var(--background-primary);
-  border-bottom: 1px solid var(--background-modifier-border);
-}
-
-.recipe-card-preview canvas {
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-s);
-  box-shadow: var(--shadow-s);
-}
-
-.recipe-card-preview-note {
-  grid-column: 1 / -1;
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
-}
-
 /* Typed text sizes beside their sliders. */
 .recipe-card-size-input {
   width: 4.5em;
@@ -164,4 +136,252 @@ settings:
 .recipe-card-size-unit {
   margin-inline-start: calc(-1 * var(--size-4-2));
   color: var(--text-muted);
+}
+
+/* Export menu */
+.recipe-export-modal {
+  width: min(1100px, 95vw);
+  max-width: 95vw;
+}
+
+.recipe-export {
+  display: grid;
+  grid-template-columns: minmax(300px, 2fr) minmax(320px, 3fr);
+  gap: var(--size-4-6);
+  min-height: 0;
+}
+
+@media (max-width: 760px) {
+  .recipe-export {
+    grid-template-columns: 1fr;
+  }
+}
+
+.recipe-export-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-3);
+  max-height: 70vh;
+  overflow-y: auto;
+  padding-inline-end: var(--size-4-1);
+}
+
+.recipe-export-field {
+  display: grid;
+  grid-template-columns: 7em 1fr;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.recipe-export-field label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.recipe-export-field select,
+.recipe-export-field input,
+.recipe-export-section input[type="search"] {
+  width: 100%;
+}
+
+.recipe-export-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.recipe-export-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: var(--font-semibold);
+}
+
+.recipe-export-links {
+  display: flex;
+  gap: var(--size-4-1);
+  font-weight: normal;
+  font-size: var(--font-ui-smaller);
+}
+
+.recipe-export-links button {
+  width: auto;
+  padding: var(--size-2-1) var(--size-4-2);
+}
+
+.recipe-export-list {
+  max-height: 14em;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  padding: var(--size-2-2) 0;
+}
+
+.recipe-export-recipe {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-4-2);
+  padding: var(--size-2-2) var(--size-4-2);
+  cursor: pointer;
+}
+
+.recipe-export-recipe:hover {
+  background: var(--background-modifier-hover);
+}
+
+.recipe-export-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recipe-export-path {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recipe-export-empty {
+  padding: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.recipe-export-selected {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+
+.recipe-export-entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+  padding: var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+}
+
+.recipe-export-entry-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
+.recipe-export-entry-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-1);
+  flex-wrap: wrap;
+}
+
+.recipe-export-entry-controls input[type="number"] {
+  width: 4.5em;
+}
+
+.recipe-export-entry-controls select {
+  margin-inline-start: auto;
+}
+
+.recipe-export-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  min-width: 0;
+}
+
+.recipe-export-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+.recipe-export-page-label {
+  flex: 1;
+  text-align: center;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recipe-export-canvas {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 200px;
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  padding: var(--size-4-3);
+}
+
+.recipe-export-canvas canvas {
+  width: 100%;
+  height: auto;
+  box-shadow: var(--shadow-s);
+  border: 1px solid var(--background-modifier-border);
+}
+
+/* Letter pages are tall: keep the whole page in view. */
+.recipe-export-canvas.is-page canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: 62vh;
+}
+
+.recipe-export-status {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.recipe-export-status.mod-warning {
+  color: var(--text-error);
+}
+
+.recipe-export-footer {
+  align-items: center;
+}
+
+.recipe-export-footer .recipe-export-status {
+  flex: 1;
+}
+
+/* Recipe cards rendered off-screen for export. */
+.recipe-export-offscreen {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 800px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.recipe-export-accent {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+}
+
+/* Card design controls, folded away in the export menu. */
+.recipe-export-design {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  padding: var(--size-4-2) var(--size-4-3);
+}
+
+.recipe-export-design > summary {
+  cursor: pointer;
+  font-weight: var(--font-semibold);
+}
+
+.recipe-export-design-controls .setting-item {
+  padding: var(--size-4-2) 0;
+}
+
+.recipe-export-design-controls .setting-item:first-child {
+  border-top: none;
 }

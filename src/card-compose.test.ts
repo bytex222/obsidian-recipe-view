@@ -1,7 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import { accentBounds, accentBox, berryOutlines, berryToneColor, drawAccent, fitInCorner, mix } from "./card-accent";
 import { BERRY_ART } from "./card-berries";
-import { SAMPLE_RECIPE, composeCards, indexOptions, resolveFont } from "./card-compose";
+import { SAMPLE_RECIPE, composeCards, indexOptions, lineSpacing, linesPerCard, resolveFont, textSizeForLines } from "./card-compose";
 import { CARD_PRESETS, CardDesign, CardPresetId, cloneDesign } from "./card-design";
 import { INDEX } from "./card-index";
 import { CardContent } from "./card-layout";
@@ -153,9 +153,9 @@ describe("composeCards with custom designs", () => {
 	});
 
 	test("an installed font is used by name, and a blank one falls back to Adamina", () => {
-		expect(resolveFont({ type: "custom", custom: "Times New Roman", color: "#000000", size: 100, titleSize: 100 }))
+		expect(resolveFont({ type: "custom", custom: "Times New Roman", color: "#000000", size: 100, titleSize: 100, linesLinked: true, lines: 13 }))
 			.toMatchObject({ family: "Times New Roman", psName: "TimesNewRoman" });
-		expect(resolveFont({ type: "custom", custom: "", color: "#000000", size: 100, titleSize: 100 }).family).toBe(FONT_FAMILY);
+		expect(resolveFont({ type: "custom", custom: "", color: "#000000", size: 100, titleSize: 100, linesLinked: true, lines: 13 }).family).toBe(FONT_FAMILY);
 	});
 });
 
@@ -203,6 +203,58 @@ describe("text size", () => {
 		for (const id of Object.keys(CARD_PRESETS) as CardPresetId[]) {
 			expect(compose(design(id), SAMPLE_RECIPE).length).toBeGreaterThan(0);
 		}
+	});
+});
+
+describe("lines per card", () => {
+	const textLayers = (layers: CardLayer[]) => layers.filter((l): l is Extract<CardLayer, { kind: "text" }> => l.kind === "text");
+	const unlinked = (id: CardPresetId, lines: number, size = 100) =>
+		design(id, (d) => Object.assign(d.font, { linesLinked: false, lines, size }));
+
+	test("linked, the spacing follows the text size", () => {
+		const normal = linesPerCard(design("mom"));
+		expect(normal).toBe(13);
+		expect(linesPerCard(design("mom", (d) => (d.font.size = 150)))).toBeLessThan(normal);
+	});
+
+	test("unlinked, a full card has exactly the lines asked for, whatever the text size", () => {
+		for (const id of ["classic", "plain", "mom"] as const) {
+			for (const lines of [6, 13, 20, 31]) {
+				expect(linesPerCard(unlinked(id, lines))).toBe(lines);
+				expect(linesPerCard(unlinked(id, lines, 60))).toBe(lines);
+			}
+		}
+	});
+
+	test("unlinked, the text size doesn't move the lines", () => {
+		const a = compose(unlinked("plain", 18, 80))[0];
+		const b = compose(unlinked("plain", 18, 120))[0];
+		const body = (layers: CardLayer[]) => textLayers(layers).find((l) => l.name === "Ingredients");
+		expect(body(a)?.leading).toBeCloseTo(body(b)?.leading ?? 0);
+		expect(body(b)?.size).toBeCloseTo((body(a)?.size ?? 0) * 1.5);
+		expect(indexOptions(unlinked("mom", 18, 80)).text?.spacing)
+			.toBeCloseTo(indexOptions(unlinked("mom", 18, 120)).text?.spacing ?? 0);
+	});
+
+	test("more lines fit more on a card", () => {
+		const long: CardContent = {
+			...SAMPLE_RECIPE,
+			steps: Array.from({ length: 12 }, (_, i) => ({ kind: "item" as const, marker: `${i + 1}.`, text: `Step ${i} of the recipe.` })),
+		};
+		expect(compose(unlinked("mom", 30, 60), long).length).toBeLessThan(compose(unlinked("mom", 8, 60), long).length);
+	});
+
+	test("finds the text size for a number of linked lines", () => {
+		for (const id of ["classic", "mom"] as const) {
+			for (const lines of [8, 13, 16, 20]) {
+				const size = textSizeForLines(design(id), lines);
+				expect(linesPerCard(design(id, (d) => (d.font.size = size)))).toBe(lines);
+			}
+		}
+		// At 100%, an index card has 13 rules and a two-column card 14 lines.
+		expect(textSizeForLines(design("mom"), 13)).toBe(100);
+		expect(textSizeForLines(design("classic"), 14)).toBe(100);
+		expect(lineSpacing(design("mom"))).toBeCloseTo(INDEX.rules.spacing);
 	});
 });
 

@@ -1,7 +1,31 @@
 Exporting recipe cards
 ######################
 
-A recipe can be saved as a printable 6 × 4 inch card, either as an image or as a layered Photoshop file, or as a full Letter page in PDF. Click the download icon at the top of the recipe view and choose a format, or use one of these commands:
+A recipe can be saved as a printable 6 × 4 inch card, either as an image or as a layered Photoshop file, or as a full Letter page in PDF, and several recipes can be exported together.
+
+The export menu
+===============
+
+Click the download icon at the top of the recipe view, run the "Export recipes…" command, or right-click recipes in the file explorer and choose "Export recipe…" (select several first to export them all). The export menu opens with those recipes ticked.
+
+On the left:
+
+* **Format**: print sheets (two cards per page, one- or double-sided), a full page (PDF), cards (PNG) or Photoshop files (PSD). The menu remembers the last format you exported.
+* **Accent colour** (full page only): the colour of the property names. It starts as your theme's accent; choose another colour to use it for every full-page export, or click the reset button to go back to the theme's.
+* **Folder**: where the files go (``Exports`` to start with). The quick exports use it too.
+* **File name**: for a print sheet or full page of several recipes, the name of the combined PDF (``Recipes`` to start with).
+* **Card design** (cards and print sheets): click to unfold the design controls described under `Card design`_. Changes show in the preview straight away and are kept for later exports.
+* **Recipes**: every note with the recipe tag. Type in the box to filter them, tick the ones to export, or use **Select all** and **None** on the recipes the filter shows.
+* **In order**: the ticked recipes, in the order they're exported. Use the arrows to reorder them. Each one has its own servings and units; they start as the note opens or, if the recipe is open in a recipe view, as the view shows it ("as shown"), including any units you changed by clicking them. The reset button puts them back.
+
+On the right, a preview shows exactly what will be saved: each Letter page of a print sheet with its crop marks (labelled front or back when double-sided), each full page, or each card. Use the arrows above it, or the left and right arrow keys, to page through. Click **Export** to save.
+
+Print sheets and full pages put all the recipes into one PDF, each recipe starting on a new page (full page) or the next card slot (print sheets). Double-sided, each recipe starts on the front of a fresh card: when a recipe has an odd number of cards, its last card gets a blank back. PNG and PSD exports save each recipe's cards as their own files, named after the note.
+
+Quick exports
+-------------
+
+These commands export the recipe in the active recipe view, as it is on screen, without opening the menu:
 
 * "Export recipe card (PNG)"
 * "Export recipe card as Photoshop file (PSD)"
@@ -9,14 +33,12 @@ A recipe can be saved as a printable 6 × 4 inch card, either as an image or as 
 * "Print recipe cards, 2 per page (PDF)"
 * "Print recipe cards double-sided, 2 per page (PDF)"
 
-The export shows the recipe as it is on screen, so scale the servings or change the units first if you want the export to show them.
-
 Card design
 ===========
 
-The look of exported cards is set under **Card design** in the plugin settings, and applies to PNG and PSD exports and print sheets. Start from a preset or a saved design, then change any part; the list shows "Custom (unsaved)" once the design no longer matches one.
+The look of exported cards is set under **Card design** in the export menu (click it to unfold the controls), and applies to PNG and PSD exports and print sheets. Start from a preset or a saved design, then change any part; the list shows "Custom (unsaved)" once the design no longer matches one.
 
-A preview under the preset shows the cards the design makes, and updates as you change it. It uses the recipe open in a recipe view, or a sample recipe if none is open, and shows the first two cards. It stays in view while you scroll through the controls.
+The menu's preview shows the ticked recipes in the design, and updates as you change it.
 
 Presets
 -------
@@ -43,7 +65,15 @@ Controls
    Adamina (serif), Swanky and Moo Moo (handwriting), or a font installed on your computer, by name, and its colour. An installed font isn't bundled, so Photoshop needs it too to keep it in PSD text layers.
 
 **Text size** and **Title size**
-   The size of the ingredients, directions and notes, and of the title, from 50% to 200% of the layout's own. Drag the slider in steps of 5%, or type any whole percentage in the box beside it. Lines are spaced to match the text (on an index card the rules move apart with it), so larger text may need more cards. A title too long for the card is still made smaller to fit. The reset button resets it to 100%.
+   The size of the ingredients, directions and notes, and of the title, from 50% to 200% of the layout's own. Drag the slider in steps of 5%, or type any whole percentage in the box beside it. A title too long for the card is still made smaller to fit. The reset button resets it to 100%.
+
+**Lines per card**
+   How many lines a full card has: the lines of a two-column card, or the rules on the back of an index card (the front has fewer when the title and accent sit above them). Type a number from 4 to 40.
+
+   The link button beside it decides how the lines and the text size work together:
+
+   * **Linked** (the default): the lines are spaced to match the text, as on a card written by hand, so larger text means fewer lines and may need more cards. Typing a number of lines sets the text size to fit them.
+   * **Separate**: the lines stay evenly spaced however large the text is, so you can make the writing larger or smaller on the same ruling. Very large text on many lines can crowd or overlap.
 
 **Title divider**
    The template's ornament, a solid, dashed, dotted or double line, or none, and its colour.
@@ -87,12 +117,12 @@ The text is real PDF text, so it can be selected, copied and searched. It is set
 Printing cards
 ==============
 
-The print options save the recipe's cards, in the current card design, as a US Letter PDF with two cards to a page and crop marks at their corners, then open it in your PDF viewer so you can print it. Print at **actual size** (not "fit to page") so the cards come out at exactly 6 × 4 inches, then cut along the crop marks.
+The print options save the recipes' cards, in the chosen card design, as a US Letter PDF with two cards to a page and crop marks at their corners, then open it in your PDF viewer so you can print it. Print at **actual size** (not "fit to page") so the cards come out at exactly 6 × 4 inches, then cut along the crop marks.
 
 * **Print cards** puts the cards two to a page in order.
 * **Print cards double-sided** puts every second card on the back of the one before it: the first card's front, with the second card (the "(cont.)" card, or an index card's directions) behind it. Print on both sides, **flipping on the long edge** (most printers' default for portrait pages). The cards are centred across the page, so each back lands behind its front.
 
 
-Cards are saved to the folder set in **Export folder** in the plugin settings (``Exports`` by default), named after the note: ``Apple Crisp.png``, then ``Apple Crisp 2.png`` for a second card, ``Apple Crisp.pdf`` for a full page, or ``Apple Crisp (print).pdf`` and ``Apple Crisp (print, double-sided).pdf`` for print sheets. Exporting again replaces the earlier files.
+Cards are saved to the folder set in the export menu (``Exports`` by default), named after the note: ``Apple Crisp.png``, then ``Apple Crisp 2.png`` for a second card, ``Apple Crisp.pdf`` for a full page, or ``Apple Crisp (print).pdf`` and ``Apple Crisp (print, double-sided).pdf`` for print sheets. A print sheet or full page of several recipes is named after the menu's **File name** instead, such as ``Recipes (print).pdf``. Exporting again replaces the earlier files.
 
 The PSD has the same layers as a card made by hand: a white background, then whichever of "Text Lines", "Title Line", "Ingredients Divider" and "Corner Accent" the design has, and text layers for the title, ingredients, directions and notes (one "Recipe" layer on an index card). Ornaments are editable vector shapes; lines and accents are pixel layers. When you open it, Photoshop asks to update the text layers; choose **Update**. Install the card's font first so the text keeps it: `Adamina <https://fonts.google.com/specimen/Adamina>`_ or `Swanky and Moo Moo <https://fonts.google.com/specimen/Swanky+and+Moo+Moo>`_. On an index card, headings are underlined with Photoshop's underline, so after an update it looks a little different from the inked line in the exported image.

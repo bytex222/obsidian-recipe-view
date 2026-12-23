@@ -1,14 +1,13 @@
 import RecipeViewPlugin from "./main";
-import { Component, EditableFileView, Keymap, Menu, Notice, Scope, TFile, WorkspaceLeaf, debounce } from "obsidian";
+import { Component, EditableFileView, Keymap, Notice, Scope, TFile, WorkspaceLeaf, debounce } from "obsidian";
 import RecipeCard from "./RecipeCard.svelte"
 import FindBar from "./FindBar.svelte";
 import { ParsedRecipe, parseRecipeMarkdown } from "./parsing";
-import { CardExportFormat, exportRecipeCards, exportRecipePage, exportRecipePrintSheet, readCardContent } from "./card-export";
-import type { CardContent } from "./card-layout";
-import { parseImageProperty } from "./images";
+import { CardExportFormat, exportRecipes, openWithDefaultApp } from "./card-export";
 import { openImageZoom, closeImageZoom } from "./lightbox";
-import { UnitSystem } from "./quantities";
-import { getProperty, normalizeKey } from "./properties";
+import { recipeDefaults } from "./recipe-meta";
+import { RecipeDisplay, RenderedRecipe, thumbnailFromProperty } from "./recipe-render";
+import { get } from "svelte/store";
 import { HIGHLIGHT_CURRENT, findOffsets, findRanges, scrollToRange, setHighlight } from "./find";
 import store from "./store";
 
@@ -73,31 +72,8 @@ export class RecipeView extends EditableFileView {
     }
 
     async onOpen() {
-        this.addAction("download", "Export recipe", (evt) => {
-            const menu = new Menu();
-            menu.addItem((item) => item
-                .setTitle("Export recipe card (PNG)")
-                .setIcon("image")
-                .onClick(() => this.exportCard("png")));
-            menu.addItem((item) => item
-                .setTitle("Export as Photoshop file (PSD)")
-                .setIcon("layers")
-                .onClick(() => this.exportCard("psd")));
-            menu.addSeparator();
-            menu.addItem((item) => item
-                .setTitle("Export as full page (PDF)")
-                .setIcon("file-text")
-                .onClick(() => this.exportCard("pdf")));
-            menu.addSeparator();
-            menu.addItem((item) => item
-                .setTitle("Print cards, 2 per page (PDF)")
-                .setIcon("printer")
-                .onClick(() => this.exportCard("print")));
-            menu.addItem((item) => item
-                .setTitle("Print cards double-sided, 2 per page (PDF)")
-                .setIcon("printer")
-                .onClick(() => this.exportCard("print-duplex")));
-            menu.showAtMouseEvent(evt);
+        this.addAction("download", "Export recipes", () => {
+            this.plugin.openExportMenu(this.file ? [this.file] : []);
         });
         this.addAction("bookmark", "Set recipe state as default", () => {
             this.content?.setAsDefault();
@@ -237,36 +213,11 @@ export class RecipeView extends EditableFileView {
     private mountRecipe(file: TFile, text: string) {
         const metadata = this.app.metadataCache.getFileCache(file);
         const frontmatter = metadata?.frontmatter;
-        const parsedImage = parseImageProperty(getProperty(frontmatter, "image"));
-
-        // Read base servings and serving type from frontmatter. Property keys
-        // are matched ignoring separators and case (e.g. `serving-type`,
-        // `serving_type`, `Serving Type`).
-        const servingsValue = getProperty(frontmatter, "servings");
-        const baseServings = typeof servingsValue === 'number' && servingsValue > 0 ? servingsValue : 1;
-        const servingTypeValue = getProperty(frontmatter, "serving-type");
-        const servingType = typeof servingTypeValue === 'string' ? servingTypeValue : 'Servings';
-
-        // The recipe's unit standard: frontmatter `units:` is authoritative,
-        // falling back to the global setting. The standard is then resolved to
-        // one of the enabled systems (falling back to the first enabled one).
-        const unitsValue = getProperty(frontmatter, "units");
-        const unitsProperty = typeof unitsValue === 'string' ? normalizeKey(unitsValue) : '';
-        let recipeStandard: UnitSystem;
-        if (unitsProperty === 'imperial') {
-            recipeStandard = UnitSystem.IMPERIAL;
-        } else if (unitsProperty === 'metric') {
-            recipeStandard = UnitSystem.METRIC;
-        } else if (['imperialus', 'usimperial', 'us'].includes(unitsProperty)) {
-            recipeStandard = UnitSystem.IMPERIAL_US;
-        } else {
-            recipeStandard = this.plugin.settings.unitSystem;
-        }
-        if (!this.plugin.settings.enabledSystems.includes(recipeStandard)) {
-            recipeStandard = this.plugin.settings.enabledSystems[0] ?? UnitSystem.METRIC;
-        }
+        const thumbnail = thumbnailFromProperty(this.app, frontmatter, file.path);
+        const { baseServings, servingType, recipeStandard, defaultMode } =
+            recipeDefaults(frontmatter, this.plugin.settings);
         store.unitSystem.set(recipeStandard);
-        store.displayMode.set(this.plugin.settings.preserveOriginalUnits ? "mixed" : recipeStandard);
+        store.displayMode.set(defaultMode);
         store.ingredientOverrides.set({});
         store.temperatureOverrides.set({});
 
@@ -299,14 +250,10 @@ export class RecipeView extends EditableFileView {
                     return { ...current, [key]: unit };
                 });
             },
-            !!parsedImage,
+            thumbnail !== null,
         );
 
-        if (parsedImage) {
-            parsedRecipe.thumbnailPath = parsedImage.kind === "url"
-                ? parsedImage.value
-                : (this.resolveVaultImage(parsedImage.value) ?? parsedImage.value);
-        }
+        if (thumbnail !== null) parsedRecipe.thumbnailPath = thumbnail;
         this.clearRevealHighlight();
         this.content?.$destroy();
         this.contentEl.empty();
@@ -330,12 +277,25 @@ export class RecipeView extends EditableFileView {
         this.renderedText = text;
     }
 
-    /** The recipe as shown, ready to lay out on cards; null before it has rendered. */
-    cardContent(): CardContent | null {
+    /** The card as shown, to export as it is; null before it has rendered. */
+    exportSource(): RenderedRecipe | null {
         const file = this.file;
         const recipe = this.parsedRecipe;
         if (!file || !recipe) return null;
-        return readCardContent(this.contentEl, recipe.title || file.basename, recipe.exportBlocks);
+        return {
+            root: this.contentEl,
+            title: recipe.title || file.basename,
+            blocks: recipe.exportBlocks,
+            baseName: file.basename,
+            file,
+            dispose: () => {},
+        };
+    }
+
+    /** The servings and units the card shows; null before it has rendered. */
+    exportState(): RecipeDisplay | null {
+        if (!this.content || !this.parsedRecipe) return null;
+        return { servings: this.content.currentServings(), mode: get(store.displayMode) };
     }
 
     /**
@@ -343,31 +303,20 @@ export class RecipeView extends EditableFileView {
      * named after the note: as 6 × 4 inch cards (PNG, PSD) or a Letter page (PDF).
      */
     async exportCard(format: CardExportFormat) {
-        const file = this.file;
-        const recipe = this.parsedRecipe;
-        if (!file || !recipe || this.exporting) return;
+        const source = this.exportSource();
+        if (!source || this.exporting) return;
         this.exporting = true;
-        const progress = new Notice(`Exporting ${file.basename}…`, 0);
+        const progress = new Notice(`Exporting ${source.baseName}…`, 0);
         try {
-            const request = {
-                root: this.contentEl,
-                title: recipe.title || file.basename,
-                blocks: recipe.exportBlocks,
+            const paths = await exportRecipes(this.app, [source], {
+                format,
+                design: this.plugin.settings.cardDesign,
                 folder: this.plugin.settings.exportFolder,
-                baseName: file.basename,
-            };
-            const design = this.plugin.settings.cardDesign;
-            const paths = format === "pdf"
-                ? [await exportRecipePage(this.app, request)]
-                : format === "print" || format === "print-duplex"
-                ? [await exportRecipePrintSheet(this.app, { ...request, design, doubleSided: format === "print-duplex" })]
-                : await exportRecipeCards(this.app, {
-                    ...request,
-                    format,
-                    design,
-                });
+                baseName: source.baseName,
+                pageAccent: this.plugin.settings.pageAccent,
+            });
             progress.hide();
-            if (format === "print" || format === "print-duplex") this.openForPrinting(paths[0]);
+            if (format === "print" || format === "print-duplex") openWithDefaultApp(this.app, paths[0]);
             new Notice(paths.length === 1
                 ? `Exported ${paths[0]}`
                 : `Exported ${paths.length} cards:\n${paths.join("\n")}`);
@@ -377,19 +326,6 @@ export class RecipeView extends EditableFileView {
             new Notice(`Couldn't export the recipe: ${e instanceof Error ? e.message : e}`);
         } finally {
             this.exporting = false;
-        }
-    }
-
-    /** Open an exported print sheet in the system's PDF viewer, to print from there. */
-    private openForPrinting(path: string) {
-        // Desktop only, and not in the public API.
-        // @ts-ignore
-        const open = this.app.openWithDefaultApp as ((path: string) => unknown) | undefined;
-        if (typeof open !== "function") return;
-        try {
-            open.call(this.app, path);
-        } catch (e) {
-            console.warn("Recipe cards: couldn't open the print sheet", e);
         }
     }
 
@@ -457,22 +393,6 @@ export class RecipeView extends EditableFileView {
         const range = document.createRange();
         range.selectNodeContents(heading);
         return range;
-    }
-
-    /**
-     * Resolve a vault link or path to a browser-usable resource URL, so local
-     * images (not just web URLs) can be shown as the recipe thumbnail. Returns
-     * null when the target cannot be found in the vault.
-     */
-    private resolveVaultImage(target: string): string | null {
-        const linkpath = target.replace(/^\/+/, "").trim();
-        if (!linkpath) return null;
-        const sourcePath = this.file?.path ?? "";
-        const linked = this.app.metadataCache.getFirstLinkpathDest(linkpath, sourcePath);
-        if (linked) return this.app.vault.getResourcePath(linked);
-        const direct = this.app.vault.getAbstractFileByPath(linkpath);
-        if (direct instanceof TFile) return this.app.vault.getResourcePath(direct);
-        return null;
     }
 }
 

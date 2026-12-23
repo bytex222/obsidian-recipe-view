@@ -3,7 +3,8 @@
 	import { QtyFormatType, formatQuantity, displayedValue, convertUnitTo, getAlternates, resolveDisplayTarget, canonicalUnit, unitDimension, displayKey, parseUnitKey, displayLabel, UnitSystem } from "./quantities";
 	import type { DisplayMode } from "./quantities";
 	import Fraction from "fraction.js";
-	import store from "./store";
+	import store, { globalDisplay } from "./store";
+	import type { DisplayStores } from "./store";
 	import RecipeViewPlugin from "./main";
 
 	export let value: Fraction;
@@ -13,6 +14,7 @@
 	export let qtyKey: string;
 	export let onOverrideChange: (key: string, unit: string | null) => void;
 	export let recipeStandard: UnitSystem = UnitSystem.METRIC;
+	export let displayStores: DisplayStores = globalDisplay;
 
 	export let scale: Fraction = new Fraction(1);
 	qtyScaleStore.subscribe((s: Fraction) => (scale = s));
@@ -21,10 +23,10 @@
 	const unsubPlugin = store.plugin.subscribe((p) => (plugin = p));
 
 	let displayMode: DisplayMode;
-	const unsubMode = store.displayMode.subscribe((m) => (displayMode = m));
+	const unsubMode = displayStores.displayMode.subscribe((m) => (displayMode = m));
 
 	let localOverride: string | null = null;
-	const unsubOverrides = store.ingredientOverrides.subscribe((o) => (localOverride = o[qtyKey] ?? null));
+	const unsubOverrides = displayStores.ingredientOverrides.subscribe((o) => (localOverride = o[qtyKey] ?? null));
 
 	onDestroy(() => {
 		unsubPlugin();

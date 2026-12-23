@@ -24,14 +24,22 @@
 	export let parsedRecipe: ParsedRecipe;
 	export let metadata: CachedMetadata | undefined;
 	export let file: TFile;
-	export let view: RecipeView;
+	/** The view showing the card; null when it is rendered off-screen for export. */
+	export let view: RecipeView | null = null;
 	export let renderComponent: Component;
 	export let baseServings: number;
 	export let servingType: string;
 	export let recipeStandard: UnitSystem;
 	export let rawText: string;
+	/** Servings to show at first, if not the note's own. */
+	export let initialServings: number | undefined = undefined;
 
-	let servingsNum: number = baseServings;
+	let servingsNum: number = initialServings ?? baseServings;
+
+	/** The servings the card shows. */
+	export function currentServings(): number {
+		return servingsNum;
+	}
 
 	onDestroy(() => {
 		unsubPlugin();
@@ -136,7 +144,7 @@
 
 		// Re-render from the updated file
 		try {
-			await view.renderRecipe();
+			await view?.renderRecipe();
 		} catch (e) {
 			new Notice(`Recipe saved as default, but the card couldn't be re-rendered: ${String(e)}`);
 		}
@@ -175,7 +183,7 @@
 		});
 
 		try {
-			await view.renderRecipe();
+			await view?.renderRecipe();
 		} catch (e) {
 			new Notice(`Marked as made today, but the card couldn't be re-rendered: ${String(e)}`);
 			return;

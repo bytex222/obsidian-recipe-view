@@ -5,15 +5,15 @@ import momBerriesData from "../assets/images/mom-berries.png";
 import { CornerArt } from "./card-accent";
 import { SWANKY_FAMILY, composeCards, resolveFont } from "./card-compose";
 import { CardDesign } from "./card-design";
-import { CardContent, ExportBlockInfo, Measure, SourceBlock, buildCardContent } from "./card-layout";
+import { ExportBlockInfo, Measure, SourceBlock, buildCardContent } from "./card-layout";
 import { CardLayer, cardFont, drawLayers } from "./card-render";
 import { CanvasEnv, buildCardPsd } from "./card-psd";
 import { CARD_DPI, CARD_HEIGHT, CARD_WIDTH, FONT_FAMILY } from "./card-template";
 import { setPngDpi } from "./png-dpi";
-import { PAGE, PAGE_POINTS, PageProperty, buildPageContent, cssColorToHex, layoutPages } from "./page-layout";
+import { PAGE, PAGE_POINTS, PageLayout, PageProperty, buildPageContent, cssColorToHex, layoutPages } from "./page-layout";
 import { pagePdf, pdfPageMeasure } from "./page-pdf";
 import { PdfImage, buildPdf } from "./pdf";
-import { printPlan, printSheetPages } from "./print-sheet";
+import { printPlan, printSequence, printSheetPages } from "./print-sheet";
 
 export type CardExportFormat = "png" | "psd" | "pdf" | "print" | "print-duplex";
 
@@ -36,14 +36,14 @@ function loadCardFont(family: string, data: Uint8Array): Promise<void> {
 	return loaded;
 }
 
-function newCanvas(width: number, height: number): HTMLCanvasElement {
+export function newCanvas(width: number, height: number): HTMLCanvasElement {
 	const canvas = document.createElement("canvas");
 	canvas.width = Math.max(1, Math.ceil(width));
 	canvas.height = Math.max(1, Math.ceil(height));
 	return canvas;
 }
 
-function context(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+export function context(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
 	const ctx = canvas.getContext("2d");
 	if (!ctx) throw new Error("Canvas drawing isn't available");
 	return ctx;
@@ -161,20 +161,33 @@ async function loadPhoto(root: HTMLElement): Promise<PdfImage | null> {
 	}
 }
 
-export interface PageExportRequest {
-	/** The element the recipe card is mounted in. */
+/** A recipe to export: the element its card is mounted in, and how its blocks were routed. */
+export interface RecipeSource {
 	root: HTMLElement;
 	title: string;
 	blocks: ExportBlockInfo[];
-	folder: string;
-	/** File name without extension. */
+	/** The note's name, which exported files are named after. */
 	baseName: string;
 }
 
 /** The colour the view shows property names in: the theme's accent. */
 function readAccent(root: HTMLElement): string {
 	const key = root.querySelector<HTMLElement>(".title-block .key");
-	const css = key ? getComputedStyle(key).color : "";
+	return key ? resolveColor(getComputedStyle(key).color) : themeAccent();
+}
+
+/** The theme's accent colour, as `#rrggbb`. */
+export function themeAccent(): string {
+	const probe = document.body.createSpan({ attr: { style: "color: var(--text-accent); display: none" } });
+	try {
+		return resolveColor(getComputedStyle(probe).color);
+	} finally {
+		probe.remove();
+	}
+}
+
+/** A CSS colour as `#rrggbb`, or the default accent if it can't be read. */
+function resolveColor(css: string): string {
 	if (!css) return PAGE.colors.accent;
 	// Let the canvas resolve the colour, whatever syntax the browser serialises it in.
 	try {
@@ -189,32 +202,52 @@ function readAccent(root: HTMLElement): string {
 	return cssColorToHex(css) ?? PAGE.colors.accent;
 }
 
-/** Export the recipe as a Letter-size PDF styled like the view. Returns the path written. */
-export async function exportRecipePage(app: App, request: PageExportRequest): Promise<string> {
-	const photo = await loadPhoto(request.root);
-	const content = buildPageContent(request.title, readProperties(request.root), photo !== null,
-		readSourceBlocks(request.root, request.blocks), readAccent(request.root));
-	const pages = layoutPages(content, pdfPageMeasure).map((page) => pagePdf(page, photo));
-	const pdf = buildPdf(pages, { pageWidth: PAGE_POINTS.width, pageHeight: PAGE_POINTS.height, title: content.title });
-
-	const folder = exportFolderPath(request.folder);
-	await ensureFolder(app, folder);
-	const path = normalizePath(folder ? `${folder}/${request.baseName}.pdf` : `${request.baseName}.pdf`);
-	await writeBinary(app, path, pdf.slice().buffer);
-	return path;
+/** Laid-out full pages, ready for the PDF or the preview. */
+export interface PreparedPages {
+	pages: PageLayout[];
+	/** The photo drawn on each page, if any. */
+	photos: (PdfImage | null)[];
+	/** The title of each page's recipe. */
+	titles: string[];
 }
 
-export interface CardExportRequest {
-	/** The element the recipe card is mounted in. */
-	root: HTMLElement;
-	title: string;
-	blocks: ExportBlockInfo[];
-	/** Vault folder to write to; blank for the vault root. */
-	folder: string;
-	/** File name without extension; later cards get " 2", " 3"… */
-	baseName: string;
-	format: "png" | "psd";
-	design: CardDesign;
+/** Lay out each recipe on Letter pages, each recipe starting a new page. */
+export async function preparePages(sources: RecipeSource[], accent = ""): Promise<PreparedPages> {
+	const out: PreparedPages = { pages: [], photos: [], titles: [] };
+	for (const source of sources) {
+		const photo = await loadPhoto(source.root);
+		const content = buildPageContent(source.title, readProperties(source.root), photo !== null,
+			readSourceBlocks(source.root, source.blocks), accent || readAccent(source.root));
+		for (const page of layoutPages(content, pdfPageMeasure)) {
+			out.pages.push(page);
+			out.photos.push(photo);
+			out.titles.push(content.title);
+		}
+	}
+	return out;
+}
+
+/** Where a file named `name` goes in the export folder, creating the folder. */
+async function outputPath(app: App, folder: string, name: string): Promise<string> {
+	const dir = exportFolderPath(folder);
+	await ensureFolder(app, dir);
+	return normalizePath(dir ? `${dir}/${name}` : name);
+}
+
+/**
+ * Export the recipes as one Letter-size PDF styled like the view, each
+ * recipe starting a new page. Returns the path written.
+ */
+export async function exportRecipePages(
+	app: App, sources: RecipeSource[], folder: string, baseName: string, accent = "",
+): Promise<string> {
+	const prepared = await preparePages(sources, accent);
+	const pages = prepared.pages.map((page, i) => pagePdf(page, prepared.photos[i]));
+	const title = sources.length === 1 ? prepared.titles[0] ?? baseName : baseName;
+	const pdf = buildPdf(pages, { pageWidth: PAGE_POINTS.width, pageHeight: PAGE_POINTS.height, title });
+	const path = await outputPath(app, folder, `${baseName}.pdf`);
+	await writeBinary(app, path, pdf.slice().buffer);
+	return path;
 }
 
 /** Load the accent image, or null (with a notice, unless quiet) if it can't be read. */
@@ -282,55 +315,62 @@ async function prepareDesign(app: App, design: CardDesign, quiet = false): Promi
 	}
 }
 
-/** The recipe as an open recipe view shows it, ready to lay out on cards. */
-export function readCardContent(root: HTMLElement, title: string, blocks: ExportBlockInfo[]): CardContent {
-	return buildCardContent(title, readSourceBlocks(root, blocks));
+/** Every recipe's cards, composed with one design. */
+export interface PreparedCards {
+	cards: CardLayer[][];
+	/** How many of the cards each recipe has, in order. */
+	perRecipe: number[];
+	dispose(): void;
 }
 
 /**
- * Small pictures of the cards a design makes of `content`, for the settings
- * preview: `width` px wide each.
+ * Compose the recipes' cards. `quiet` skips notices about missing fonts and
+ * images, for previews. Call `dispose` when done drawing.
  */
-export async function renderCardPreviews(
-	app: App, design: CardDesign, content: CardContent, width: number,
-): Promise<HTMLCanvasElement[]> {
-	const kit = await prepareDesign(app, design, true);
+export async function prepareCards(
+	app: App, sources: RecipeSource[], design: CardDesign, quiet = false,
+): Promise<PreparedCards> {
+	const kit = await prepareDesign(app, design, quiet);
 	try {
-		const scale = width / CARD_WIDTH;
-		return composeCards(content, { design, measure: kit.measure, art: kit.art }).map((layers) => {
-			const canvas = newCanvas(width, CARD_HEIGHT * scale);
-			const ctx = context(canvas);
-			ctx.scale(scale, scale);
-			drawLayers(ctx, layers);
-			return canvas;
-		});
-	} finally {
+		const cards: CardLayer[][] = [];
+		const perRecipe: number[] = [];
+		for (const source of sources) {
+			const content = buildCardContent(source.title, readSourceBlocks(source.root, source.blocks));
+			const composed = composeCards(content, { design, measure: kit.measure, art: kit.art });
+			cards.push(...composed);
+			perRecipe.push(composed.length);
+		}
+		return { cards, perRecipe, dispose: kit.dispose };
+	} catch (e) {
 		kit.dispose();
+		throw e;
 	}
 }
 
-/** Export the recipe as one or more 6 × 4 cards. Returns the paths written. */
-export async function exportRecipeCards(app: App, request: CardExportRequest): Promise<string[]> {
-	const { design } = request;
-	const content = buildCardContent(request.title, readSourceBlocks(request.root, request.blocks));
-	const kit = await prepareDesign(app, design);
+/**
+ * Export each recipe as one or more 6 × 4 cards, named after its note (later
+ * cards get " 2", " 3"…). Returns the paths written.
+ */
+export async function exportRecipeCards(
+	app: App, sources: RecipeSource[], format: "png" | "psd", design: CardDesign, folder: string,
+): Promise<string[]> {
+	const prepared = await prepareCards(app, sources, design);
 	try {
-		const cards = composeCards(content, { design, measure: kit.measure, art: kit.art });
-
-		const folder = exportFolderPath(request.folder);
-		await ensureFolder(app, folder);
-
 		const paths: string[] = [];
-		for (const [i, layers] of cards.entries()) {
-			const name = `${request.baseName}${i > 0 ? ` ${i + 1}` : ""}.${request.format}`;
-			const path = normalizePath(folder ? `${folder}/${name}` : name);
-			const data = request.format === "png" ? await renderPng(layers) : buildCardPsd(layers, DOM_CANVAS);
-			await writeBinary(app, path, data);
-			paths.push(path);
+		let at = 0;
+		for (const [r, source] of sources.entries()) {
+			const count = prepared.perRecipe[r];
+			for (let i = 0; i < count; i++) {
+				const layers = prepared.cards[at++];
+				const path = await outputPath(app, folder, `${source.baseName}${i > 0 ? ` ${i + 1}` : ""}.${format}`);
+				const data = format === "png" ? await renderPng(layers) : buildCardPsd(layers, DOM_CANVAS);
+				await writeBinary(app, path, data);
+				paths.push(path);
+			}
 		}
 		return paths;
 	} finally {
-		kit.dispose();
+		prepared.dispose();
 	}
 }
 
@@ -349,33 +389,72 @@ async function renderCardJpeg(layers: CardLayer[]): Promise<PdfImage> {
 	return { jpeg: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
 }
 
-export interface PrintExportRequest extends Omit<CardExportRequest, "format"> {
-	/** Put every second card on the back of the one before it. */
-	doubleSided: boolean;
+/** The file name, without folder, of a print sheet. */
+export function printSheetName(baseName: string, doubleSided: boolean): string {
+	return `${baseName} (print${doubleSided ? ", double-sided" : ""}).pdf`;
 }
 
 /**
- * Export the recipe's cards as a Letter PDF to print, two to a page with crop
- * marks. Returns the path written.
+ * Export the recipes' cards as one Letter PDF to print, two to a page with
+ * crop marks. Double-sided, each recipe starts on a fresh card. Returns the
+ * path written.
  */
-export async function exportRecipePrintSheet(app: App, request: PrintExportRequest): Promise<string> {
-	const { design } = request;
-	const content = buildCardContent(request.title, readSourceBlocks(request.root, request.blocks));
-	const kit = await prepareDesign(app, design);
+export async function exportPrintSheet(
+	app: App, sources: RecipeSource[], design: CardDesign, doubleSided: boolean, folder: string, baseName: string,
+): Promise<string> {
+	const prepared = await prepareCards(app, sources, design);
 	try {
-		const cards = composeCards(content, { design, measure: kit.measure, art: kit.art });
 		const images: PdfImage[] = [];
-		for (const layers of cards) images.push(await renderCardJpeg(layers));
-		const pages = printSheetPages(printPlan(cards.length, request.doubleSided), images);
-		const pdf = buildPdf(pages, { pageWidth: PAGE_POINTS.width, pageHeight: PAGE_POINTS.height, title: content.title });
-
-		const folder = exportFolderPath(request.folder);
-		await ensureFolder(app, folder);
-		const name = `${request.baseName} (print${request.doubleSided ? ", double-sided" : ""}).pdf`;
-		const path = normalizePath(folder ? `${folder}/${name}` : name);
+		for (const layers of prepared.cards) images.push(await renderCardJpeg(layers));
+		const plan = printPlan(printSequence(prepared.perRecipe, doubleSided), doubleSided);
+		const pages = printSheetPages(plan, images);
+		const title = sources.length === 1 ? sources[0].title : baseName;
+		const pdf = buildPdf(pages, { pageWidth: PAGE_POINTS.width, pageHeight: PAGE_POINTS.height, title });
+		const path = await outputPath(app, folder, printSheetName(baseName, doubleSided));
 		await writeBinary(app, path, pdf.slice().buffer);
 		return path;
 	} finally {
-		kit.dispose();
+		prepared.dispose();
+	}
+}
+
+/** Whether a format writes one combined file for all the recipes. */
+export function isCombinedFormat(format: CardExportFormat): boolean {
+	return format === "pdf" || format === "print" || format === "print-duplex";
+}
+
+export interface ExportOptions {
+	format: CardExportFormat;
+	/** The card design, for every format but the full page. */
+	design: CardDesign;
+	/** Vault folder to write to; blank for the vault root. */
+	folder: string;
+	/** Name of a combined file, without extension. PNG and PSD files are named after each note. */
+	baseName: string;
+	/** Colour of the full page's property names, `#rrggbb`; blank for the theme's accent. */
+	pageAccent?: string;
+}
+
+/** Export the recipes in any format. Returns the paths written. */
+export async function exportRecipes(app: App, sources: RecipeSource[], options: ExportOptions): Promise<string[]> {
+	const { format, design, folder, baseName, pageAccent } = options;
+	if (sources.length === 0) return [];
+	if (format === "pdf") return [await exportRecipePages(app, sources, folder, baseName, pageAccent)];
+	if (format === "print" || format === "print-duplex") {
+		return [await exportPrintSheet(app, sources, design, format === "print-duplex", folder, baseName)];
+	}
+	return exportRecipeCards(app, sources, format, design, folder);
+}
+
+/** Open an exported file in the system's default app, such as a print sheet to print. */
+export function openWithDefaultApp(app: App, path: string) {
+	// Desktop only, and not in the public API.
+	// @ts-ignore
+	const open = app.openWithDefaultApp as ((path: string) => unknown) | undefined;
+	if (typeof open !== "function") return;
+	try {
+		open.call(app, path);
+	} catch (e) {
+		console.warn("Recipe cards: couldn't open the exported file", e);
 	}
 }

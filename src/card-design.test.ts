@@ -1,7 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import {
 	CARD_PRESETS, CardPresetId, applyPreset, cloneDesign, loadDesign, matchPreset, normalizeColor, normalizeDesign,
-	findSaved, matchSaved, normalizeSavedDesigns, normalizeSize, saveDesignAs,
+	findSaved, matchSaved, normalizeLines, normalizeSavedDesigns, normalizeSize, saveDesignAs,
 } from "./card-design";
 
 describe("presets", () => {
@@ -82,6 +82,14 @@ describe("normalizeSize", () => {
 	});
 });
 
+describe("normalizeLines", () => {
+	test("rounds and clamps", () => {
+		expect(normalizeLines(12.6, 13)).toBe(13);
+		expect(normalizeLines("2", 13)).toBe(4);
+		expect(normalizeLines("lots", 13)).toBe(13);
+	});
+});
+
 describe("normalizeColor", () => {
 	test("accepts and expands hex colours", () => {
 		expect(normalizeColor("#ABCDEF", "#000000")).toBe("#abcdef");
@@ -109,6 +117,13 @@ describe("normalizeDesign", () => {
 		expect(design.accent.location).toBe(classic.accent.location);
 		expect(design.accent.image).toBe("a.png");
 		expect(design.titleDivider).toEqual(classic.titleDivider);
+	});
+
+	test("reads the line count and link, keeping them in range", () => {
+		const design = normalizeDesign({ font: { linesLinked: false, lines: 99 } });
+		expect(design.font.linesLinked).toBe(false);
+		expect(design.font.lines).toBe(40);
+		expect(normalizeDesign({ font: { linesLinked: "no" } }).font.linesLinked).toBe(true);
 	});
 
 	test("survives settings that aren't an object", () => {

@@ -3,7 +3,7 @@ import RecipeLeaf from "./RecipeLeaf.svelte";
 import CheckableIngredientList from "./CheckableIngredientList.svelte";
 import SelectableStepList from "./SelectableStepList.svelte";
 import { Component, MarkdownRenderer } from "obsidian";
-import store from "./store"
+import store, { DisplayStores, globalDisplay } from "./store"
 import { Writable, get, writable } from "svelte/store"
 import Fraction from "fraction.js";
 import { matchQuantities, matchTemperatures, QtyFormatType, TempUnit, UnitSystem } from "./quantities";
@@ -62,6 +62,7 @@ function parseForQty(
     onOverrideChange: (key: string, unit: string | null) => void,
     recipeStandard: UnitSystem,
     quantityEntries: Array<QuantityEntry>,
+    displayStores: DisplayStores,
 ) {
     if (n.nodeType == Node.ELEMENT_NODE) {
         if (
@@ -104,6 +105,7 @@ function parseForQty(
                     qtyKey: qtyKey,
                     onOverrideChange: onOverrideChange,
                     recipeStandard: recipeStandard,
+                    displayStores,
                 },
             });
             currentIndex = (match.index || currentIndex) + match.length;
@@ -117,7 +119,7 @@ function parseForQty(
 
     if (n.hasChildNodes()) {
         Array.from(n.childNodes).forEach((c) =>
-            parseForQty(plugin, c, qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries)
+            parseForQty(plugin, c, qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries, displayStores)
         );
     }
 }
@@ -129,6 +131,7 @@ function parseForTemps(
     keyPrefix: string,
     onTempOverrideChange: (key: string, unit: string | null) => void,
     temperatureEntries: Array<TemperatureEntry>,
+    displayStores: DisplayStores,
 ) {
     if (n.nodeType == Node.ELEMENT_NODE) {
         if (
@@ -173,6 +176,7 @@ function parseForTemps(
                     unit: match.unit,
                     tempKey: tempKey,
                     onOverrideChange: onTempOverrideChange,
+                    displayStores,
                 },
             });
             currentIndex = (match.index || currentIndex) + match.length;
@@ -186,7 +190,7 @@ function parseForTemps(
 
     if (n.hasChildNodes()) {
         Array.from(n.childNodes).forEach((c) =>
-            parseForTemps(plugin, c, tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries)
+            parseForTemps(plugin, c, tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries, displayStores)
         );
     }
 }
@@ -198,6 +202,7 @@ function injectQuantities(
     onOverrideChange: (key: string, unit: string | null) => void,
     recipeStandard: UnitSystem,
     quantityEntries: Array<QuantityEntry>,
+    displayStores: DisplayStores,
 ) {
     let compIdx = 0;
     parsedRecipe.sections
@@ -208,16 +213,16 @@ function injectQuantities(
         switch (c.type) {
             case RecipeLeaf:
                 Array.from((c.props.childNodesOf as HTMLElement).querySelectorAll("[data-qty-parse]"))
-                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries));
+                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries, displayStores));
                 break;
 
             case SelectableStepList:
                 Array.from((c.props.list as HTMLElement).querySelectorAll("[data-qty-parse]"))
-                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries));
+                    .forEach((n) => parseForQty(plugin, n, parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries, displayStores));
                 break;
 
             case CheckableIngredientList:
-                parseForQty(plugin, (c.props.list as HTMLElement), parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries);
+                parseForQty(plugin, (c.props.list as HTMLElement), parsedRecipe.qtyScaleStore, parseKeyCounter, keyPrefix, onOverrideChange, recipeStandard, quantityEntries, displayStores);
                 break;
 
             default:
@@ -232,6 +237,7 @@ function injectTemperatures(
     tempKeyCounter: { n: number },
     onTempOverrideChange: (key: string, unit: string | null) => void,
     temperatureEntries: Array<TemperatureEntry>,
+    displayStores: DisplayStores,
 ) {
     let compIdx = 0;
     parsedRecipe.sections
@@ -241,15 +247,15 @@ function injectTemperatures(
         const keyPrefix = `c${compIdx++}`;
         switch (c.type) {
             case RecipeLeaf:
-                parseForTemps(plugin, (c.props.childNodesOf as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries);
+                parseForTemps(plugin, (c.props.childNodesOf as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries, displayStores);
                 break;
 
             case SelectableStepList:
-                parseForTemps(plugin, (c.props.list as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries);
+                parseForTemps(plugin, (c.props.list as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries, displayStores);
                 break;
 
             case CheckableIngredientList:
-                parseForTemps(plugin, (c.props.list as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries);
+                parseForTemps(plugin, (c.props.list as HTMLElement), tempKeyCounter, keyPrefix, onTempOverrideChange, temperatureEntries, displayStores);
                 break;
 
             default:
@@ -264,6 +270,7 @@ export function parseRecipeMarkdown(
     recipeStandard: UnitSystem = UnitSystem.METRIC,
     onTempOverrideChange: (key: string, unit: string | null) => void = () => {},
     hasImageProperty = false,
+    displayStores: DisplayStores = globalDisplay,
 ) {
     // Create our object to store the result.
     // - When we want to render HTML elements created from rendering the markdown, we need
@@ -416,9 +423,9 @@ export function parseRecipeMarkdown(
     // at the start of a text node aren't split up by the quantity number matcher.
     if (plugin.settings.convertCookingTemps) {
         const tempKeyCounter = { n: 0 };
-        injectTemperatures(plugin, result, tempKeyCounter, onTempOverrideChange, result.temperatureEntries);
+        injectTemperatures(plugin, result, tempKeyCounter, onTempOverrideChange, result.temperatureEntries, displayStores);
     }
-    injectQuantities(plugin, result, parseKeyCounter, onOverrideChange, recipeStandard, result.quantityEntries);
+    injectQuantities(plugin, result, parseKeyCounter, onOverrideChange, recipeStandard, result.quantityEntries, displayStores);
 
     return result;
 }

@@ -27,6 +27,13 @@ export interface CardDesign {
 		size: number;
 		/** Title size, as a percentage of the layout's own. */
 		titleSize: number;
+		/**
+		 * Whether the line spacing follows the text size. When it doesn't,
+		 * `lines` sets how many lines a full card has.
+		 */
+		linesLinked: boolean;
+		/** Lines on a full card (the back of an index card), when not linked to the text size. */
+		lines: number;
 	};
 	titleDivider: { style: DividerStyle; color: string };
 	ingredientsDivider: { style: DividerStyle; color: string };
@@ -86,6 +93,10 @@ export const FONT_TYPE_NAMES: Record<CardFontType, string> = {
 
 /** The range text sizes may be set in, as percentages; the slider moves in steps, typed sizes in whole percents. */
 export const TEXT_SIZE_RANGE = { min: 50, max: 200, step: 5 };
+/** How many lines a full card may have. */
+export const LINES_RANGE = { min: 4, max: 40 };
+/** Lines on a full card at the layouts' own spacing. */
+export const DEFAULT_LINES = 13;
 
 export type CardPresetId = "classic" | "plain" | "lined" | "mom";
 
@@ -98,7 +109,7 @@ const MOM_BERRY = "#79709d";
 
 const PLAIN_BASE: CardDesign = {
 	layout: "columns",
-	font: { type: "adamina", custom: "", color: BLACK, size: 100, titleSize: 100 },
+	font: { type: "adamina", custom: "", color: BLACK, size: 100, titleSize: 100, linesLinked: true, lines: DEFAULT_LINES },
 	titleDivider: { style: "none", color: BLACK },
 	ingredientsDivider: { style: "none", color: BLACK },
 	textLines: { style: "none", color: "#b4b4b4" },
@@ -128,7 +139,7 @@ export const CARD_PRESETS: Record<CardPresetId, { name: string; design: CardDesi
 		name: "Mom's style",
 		design: {
 			layout: "index",
-			font: { type: "swanky", custom: "", color: MOM_INK, size: 100, titleSize: 100 },
+			font: { type: "swanky", custom: "", color: MOM_INK, size: 100, titleSize: 100, linesLinked: true, lines: DEFAULT_LINES },
 			titleDivider: { style: "solid", color: MOM_TITLE_GREEN },
 			ingredientsDivider: { style: "none", color: MOM_GREEN },
 			textLines: { style: "solid", color: MOM_GREEN },
@@ -160,6 +171,7 @@ function sameDesign(a: CardDesign, b: CardDesign): boolean {
 	return a.layout === b.layout
 		&& a.font.type === b.font.type && a.font.color === b.font.color
 		&& a.font.size === b.font.size && a.font.titleSize === b.font.titleSize
+		&& a.font.linesLinked === b.font.linesLinked && (a.font.linesLinked || a.font.lines === b.font.lines)
 		&& (a.font.type !== "custom" || a.font.custom === b.font.custom)
 		&& a.titleDivider.style === b.titleDivider.style && a.titleDivider.color === b.titleDivider.color
 		&& a.ingredientsDivider.style === b.ingredientsDivider.style
@@ -193,6 +205,13 @@ export function normalizeSize(value: unknown, fallback: number): number {
 	return Math.min(max, Math.max(min, Math.round(n)));
 }
 
+/** A line count within range, rounded to a whole line; otherwise the fallback. */
+export function normalizeLines(value: unknown, fallback: number): number {
+	const n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
+	if (!Number.isFinite(n)) return fallback;
+	return Math.min(LINES_RANGE.max, Math.max(LINES_RANGE.min, Math.round(n)));
+}
+
 /** "#rgb" or "#rrggbb", lower-cased to "#rrggbb"; otherwise the fallback. */
 export function normalizeColor(value: unknown, fallback: string): string {
 	if (typeof value !== "string") return fallback;
@@ -221,6 +240,8 @@ export function normalizeDesign(value: unknown, fallback: CardDesign = CARD_PRES
 			color: normalizeColor(font?.color, fallback.font.color),
 			size: normalizeSize(font?.size, fallback.font.size),
 			titleSize: normalizeSize(font?.titleSize, fallback.font.titleSize),
+			linesLinked: typeof font?.linesLinked === "boolean" ? font.linesLinked : fallback.font.linesLinked,
+			lines: normalizeLines(font?.lines, fallback.font.lines),
 		},
 		titleDivider: {
 			style: oneOf(title?.style, DIVIDER_STYLE_NAMES, fallback.titleDivider.style),
