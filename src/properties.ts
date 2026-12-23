@@ -46,3 +46,21 @@ export function formatPropertyLabel(value: unknown): string {
 		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
 		.join(" ");
 }
+
+const UNITS_LABELS: Record<string, string> = {
+	metric: "Metric",
+	imperial: "Imperial",
+	imperialus: "US",
+	usimperial: "US",
+	us: "US",
+	mixed: "As written",
+};
+
+/**
+ * Display label for a `units:` property value, matching the names the unit
+ * picker uses (`imperial_us` reads as `US`). Unknown values get the generic
+ * property formatting.
+ */
+export function formatUnitsValue(value: unknown): string {
+	return UNITS_LABELS[normalizeKey(value)] ?? formatPropertyLabel(value);
+}

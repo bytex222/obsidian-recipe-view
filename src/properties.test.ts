@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { formatPropertyLabel, getProperty, normalizeKey } from './properties';
+import { formatPropertyLabel, formatUnitsValue, getProperty, normalizeKey } from './properties';
 
 describe('normalizeKey', () => {
     test('ignores spaces, dashes and underscores', () => {
@@ -67,5 +67,26 @@ describe('formatPropertyLabel', () => {
     test('handles empty values', () => {
         expect(formatPropertyLabel('')).toBe('');
         expect(formatPropertyLabel(null)).toBe('');
+    });
+
+    test('formats property names', () => {
+        expect(formatPropertyLabel('serving-type')).toBe('Serving Type');
+        expect(formatPropertyLabel('last-made')).toBe('Last Made');
+        expect(formatPropertyLabel('units')).toBe('Units');
+    });
+});
+
+describe('formatUnitsValue', () => {
+    test('uses the unit picker names', () => {
+        expect(formatUnitsValue('imperial_us')).toBe('US');
+        expect(formatUnitsValue('Imperial US')).toBe('US');
+        expect(formatUnitsValue('us')).toBe('US');
+        expect(formatUnitsValue('imperial')).toBe('Imperial');
+        expect(formatUnitsValue('metric')).toBe('Metric');
+        expect(formatUnitsValue('mixed')).toBe('As written');
+    });
+
+    test('falls back to generic formatting', () => {
+        expect(formatUnitsValue('some_other')).toBe('Some Other');
     });
 });

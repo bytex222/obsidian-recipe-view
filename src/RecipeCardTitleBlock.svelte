@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Component, MarkdownRenderer, TFile } from "obsidian";
 	import RecipeViewPlugin from "./main";
-	import { formatPropertyLabel, normalizeKey } from "./properties";
+	import { formatPropertyLabel, formatUnitsValue, normalizeKey } from "./properties";
 
 	export let thumbnailPath: string | undefined;
 	export let title: string;
@@ -63,6 +63,11 @@
 			return out;
 		}
 
+		if (normalizeKey(key) === "units" && typeof value === "string") {
+			out.setText(formatUnitsValue(value));
+			return out;
+		}
+
 		// Render the value as markdown, keeping only what's in the first
 		// block, so only really works with a single line – but that's fine.
 		const rendered = createDiv();
@@ -105,7 +110,7 @@
 			{#each properties as property (property.key)}
 				<span class="title-block-property">
 					<span class="key" data-property-key={property.key}
-						>{property.key}</span
+						>{formatPropertyLabel(property.key)}</span
 					>
 					<span
 						class="value"
