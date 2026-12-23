@@ -1,6 +1,6 @@
 {
 	"name": "recipe-cards",
-	"version": "1.1.0",
+	"version": "1.1.1",
 	"description": "View your notes as interactive recipe cards while you cook, with scaling and unit conversion.",
 	"main": "main.js",
 	"scripts": {
