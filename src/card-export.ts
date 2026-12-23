@@ -13,8 +13,9 @@ import { setPngDpi } from "./png-dpi";
 import { PAGE, PAGE_POINTS, PageProperty, buildPageContent, cssColorToHex, layoutPages } from "./page-layout";
 import { pagePdf, pdfPageMeasure } from "./page-pdf";
 import { PdfImage, buildPdf } from "./pdf";
+import { printPlan, printSheetPages } from "./print-sheet";
 
-export type CardExportFormat = "png" | "psd" | "pdf";
+export type CardExportFormat = "png" | "psd" | "pdf" | "print" | "print-duplex";
 
 const fontsLoaded = new Map<string, Promise<void>>();
 
@@ -212,7 +213,7 @@ export interface CardExportRequest {
 	folder: string;
 	/** File name without extension; later cards get " 2", " 3"… */
 	baseName: string;
-	format: Exclude<CardExportFormat, "pdf">;
+	format: "png" | "psd";
 	design: CardDesign;
 }
 
@@ -328,6 +329,52 @@ export async function exportRecipeCards(app: App, request: CardExportRequest): P
 			paths.push(path);
 		}
 		return paths;
+	} finally {
+		kit.dispose();
+	}
+}
+
+/** Cards in a print sheet are drawn at this resolution: plenty for print, and keeps the PDF small. */
+const PRINT_DPI = 600;
+
+/** A card drawn as a JPEG for a print sheet. */
+async function renderCardJpeg(layers: CardLayer[]): Promise<PdfImage> {
+	const scale = PRINT_DPI / CARD_DPI;
+	const canvas = newCanvas(CARD_WIDTH * scale, CARD_HEIGHT * scale);
+	const ctx = context(canvas);
+	ctx.scale(scale, scale);
+	drawLayers(ctx, layers);
+	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
+	if (!blob) throw new Error("The card image couldn't be encoded");
+	return { jpeg: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
+}
+
+export interface PrintExportRequest extends Omit<CardExportRequest, "format"> {
+	/** Put every second card on the back of the one before it. */
+	doubleSided: boolean;
+}
+
+/**
+ * Export the recipe's cards as a Letter PDF to print, two to a page with crop
+ * marks. Returns the path written.
+ */
+export async function exportRecipePrintSheet(app: App, request: PrintExportRequest): Promise<string> {
+	const { design } = request;
+	const content = buildCardContent(request.title, readSourceBlocks(request.root, request.blocks));
+	const kit = await prepareDesign(app, design);
+	try {
+		const cards = composeCards(content, { design, measure: kit.measure, art: kit.art });
+		const images: PdfImage[] = [];
+		for (const layers of cards) images.push(await renderCardJpeg(layers));
+		const pages = printSheetPages(printPlan(cards.length, request.doubleSided), images);
+		const pdf = buildPdf(pages, { pageWidth: PAGE_POINTS.width, pageHeight: PAGE_POINTS.height, title: content.title });
+
+		const folder = exportFolderPath(request.folder);
+		await ensureFolder(app, folder);
+		const name = `${request.baseName} (print${request.doubleSided ? ", double-sided" : ""}).pdf`;
+		const path = normalizePath(folder ? `${folder}/${name}` : name);
+		await writeBinary(app, path, pdf.slice().buffer);
+		return path;
 	} finally {
 		kit.dispose();
 	}

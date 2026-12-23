@@ -1,7 +1,7 @@
 import { describe, expect, test } from "@jest/globals";
 import {
 	CARD_PRESETS, CardPresetId, applyPreset, cloneDesign, loadDesign, matchPreset, normalizeColor, normalizeDesign,
-	normalizeSize,
+	findSaved, matchSaved, normalizeSavedDesigns, normalizeSize, saveDesignAs,
 } from "./card-design";
 
 describe("presets", () => {
@@ -61,9 +61,10 @@ describe("presets", () => {
 });
 
 describe("normalizeSize", () => {
-	test("keeps sizes in range, on the slider's steps", () => {
+	test("keeps sizes in range, in whole percents", () => {
 		expect(normalizeSize(120, 100)).toBe(120);
-		expect(normalizeSize(122, 100)).toBe(120);
+		expect(normalizeSize(122, 100)).toBe(122);
+		expect(normalizeSize(122.4, 100)).toBe(122);
 		expect(normalizeSize(10, 100)).toBe(50);
 		expect(normalizeSize(900, 100)).toBe(200);
 		expect(normalizeSize("85", 100)).toBe(85);
@@ -132,5 +133,61 @@ describe("loadDesign", () => {
 		const design = loadDesign({ cardStyle: "mom", momCornerArt: "Mom's/Images/Art.png" });
 		expect(matchPreset(design)).toBe("mom");
 		expect(design.accent.image).toBe("Mom's/Images/Art.png");
+	});
+});
+
+describe("saved designs", () => {
+	const classic = () => cloneDesign(CARD_PRESETS.classic.design);
+	const big = () => {
+		const d = classic();
+		d.font.size = 130;
+		return d;
+	};
+
+	test("saving adds a copy, and saving under the same name replaces it", () => {
+		let saved = saveDesignAs([], "Big", big());
+		expect(saved).toHaveLength(1);
+		const bigger = big();
+		bigger.font.size = 150;
+		saved = saveDesignAs(saved, " big ", bigger);
+		expect(saved).toHaveLength(1);
+		expect(saved[0].name).toBe("big");
+		expect(saved[0].design.font.size).toBe(150);
+		bigger.font.size = 60;
+		expect(saved[0].design.font.size).toBe(150);
+		expect(findSaved(saved, "BIG")).toBe(saved[0]);
+	});
+
+	test("a design is matched to the saved design it equals", () => {
+		const saved = saveDesignAs(saveDesignAs([], "Classic copy", classic()), "Big", big());
+		expect(matchSaved(big(), saved)).toBe(1);
+		const other = big();
+		other.font.size = 140;
+		expect(matchSaved(other, saved)).toBe(-1);
+	});
+
+	test("an image accent's path counts", () => {
+		const withImage = classic();
+		withImage.accent.style = "image";
+		withImage.accent.image = "a.png";
+		const saved = saveDesignAs([], "Image", withImage);
+		const elsewhere = cloneDesign(withImage);
+		elsewhere.accent.image = "b.png";
+		expect(matchSaved(withImage, saved)).toBe(0);
+		expect(matchSaved(elsewhere, saved)).toBe(-1);
+	});
+
+	test("loading keeps valid entries, one per name", () => {
+		const saved = normalizeSavedDesigns([
+			{ name: " Big ", design: { font: { size: 130 } } },
+			{ name: "big", design: {} },
+			{ name: "", design: {} },
+			{ name: "No design" },
+			"junk",
+		]);
+		expect(saved).toHaveLength(1);
+		expect(saved[0].name).toBe("Big");
+		expect(saved[0].design.font.size).toBe(130);
+		expect(normalizeSavedDesigns(undefined)).toEqual([]);
 	});
 });

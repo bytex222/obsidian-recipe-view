@@ -3,7 +3,7 @@ import { Component, EditableFileView, Keymap, Menu, Notice, Scope, TFile, Worksp
 import RecipeCard from "./RecipeCard.svelte"
 import FindBar from "./FindBar.svelte";
 import { ParsedRecipe, parseRecipeMarkdown } from "./parsing";
-import { CardExportFormat, exportRecipeCards, exportRecipePage, readCardContent } from "./card-export";
+import { CardExportFormat, exportRecipeCards, exportRecipePage, exportRecipePrintSheet, readCardContent } from "./card-export";
 import type { CardContent } from "./card-layout";
 import { parseImageProperty } from "./images";
 import { openImageZoom, closeImageZoom } from "./lightbox";
@@ -88,6 +88,15 @@ export class RecipeView extends EditableFileView {
                 .setTitle("Export as full page (PDF)")
                 .setIcon("file-text")
                 .onClick(() => this.exportCard("pdf")));
+            menu.addSeparator();
+            menu.addItem((item) => item
+                .setTitle("Print cards, 2 per page (PDF)")
+                .setIcon("printer")
+                .onClick(() => this.exportCard("print")));
+            menu.addItem((item) => item
+                .setTitle("Print cards double-sided, 2 per page (PDF)")
+                .setIcon("printer")
+                .onClick(() => this.exportCard("print-duplex")));
             menu.showAtMouseEvent(evt);
         });
         this.addAction("bookmark", "Set recipe state as default", () => {
@@ -347,14 +356,18 @@ export class RecipeView extends EditableFileView {
                 folder: this.plugin.settings.exportFolder,
                 baseName: file.basename,
             };
+            const design = this.plugin.settings.cardDesign;
             const paths = format === "pdf"
                 ? [await exportRecipePage(this.app, request)]
+                : format === "print" || format === "print-duplex"
+                ? [await exportRecipePrintSheet(this.app, { ...request, design, doubleSided: format === "print-duplex" })]
                 : await exportRecipeCards(this.app, {
                     ...request,
                     format,
-                    design: this.plugin.settings.cardDesign,
+                    design,
                 });
             progress.hide();
+            if (format === "print" || format === "print-duplex") this.openForPrinting(paths[0]);
             new Notice(paths.length === 1
                 ? `Exported ${paths[0]}`
                 : `Exported ${paths.length} cards:\n${paths.join("\n")}`);
@@ -364,6 +377,19 @@ export class RecipeView extends EditableFileView {
             new Notice(`Couldn't export the recipe: ${e instanceof Error ? e.message : e}`);
         } finally {
             this.exporting = false;
+        }
+    }
+
+    /** Open an exported print sheet in the system's PDF viewer, to print from there. */
+    private openForPrinting(path: string) {
+        // Desktop only, and not in the public API.
+        // @ts-ignore
+        const open = this.app.openWithDefaultApp as ((path: string) => unknown) | undefined;
+        if (typeof open !== "function") return;
+        try {
+            open.call(this.app, path);
+        } catch (e) {
+            console.warn("Recipe cards: couldn't open the print sheet", e);
         }
     }
 

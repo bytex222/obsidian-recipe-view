@@ -6,13 +6,15 @@ A recipe can be saved as a printable 6 × 4 inch card, either as an image or as 
 * "Export recipe card (PNG)"
 * "Export recipe card as Photoshop file (PSD)"
 * "Export recipe as full page (PDF)"
+* "Print recipe cards, 2 per page (PDF)"
+* "Print recipe cards double-sided, 2 per page (PDF)"
 
 The export shows the recipe as it is on screen, so scale the servings or change the units first if you want the export to show them.
 
 Card design
 ===========
 
-The look of exported cards is set under **Card design** in the plugin settings, and applies to both PNG and PSD exports. Start from a preset, then change any part; the preset shows "Custom" once the design no longer matches one.
+The look of exported cards is set under **Card design** in the plugin settings, and applies to PNG and PSD exports and print sheets. Start from a preset or a saved design, then change any part; the list shows "Custom (unsaved)" once the design no longer matches one.
 
 A preview under the preset shows the cards the design makes, and updates as you change it. It uses the recipe open in a recipe view, or a sample recipe if none is open, and shows the first two cards. It stays in view while you scroll through the controls.
 
@@ -26,6 +28,11 @@ Presets
 
 Choosing a preset keeps the accent image path and installed font name you've already set.
 
+Saved designs
+-------------
+
+To keep a design, click the save icon beside the design list and give it a name. Saved designs are listed under the presets, and choosing one restores everything about it, including its accent image. Saving under a name that's already used replaces that design, so to update a saved design, choose it, change it, and save it again under the same name. The bin icon, shown while a saved design is chosen, deletes it from the list; the cards keep using the design until you choose another.
+
 Controls
 --------
 
@@ -36,7 +43,7 @@ Controls
    Adamina (serif), Swanky and Moo Moo (handwriting), or a font installed on your computer, by name, and its colour. An installed font isn't bundled, so Photoshop needs it too to keep it in PSD text layers.
 
 **Text size** and **Title size**
-   The size of the ingredients, directions and notes, and of the title, from 50% to 200% of the layout's own. Lines are spaced to match the text (on an index card the rules move apart with it), so larger text may need more cards. A title too long for the card is still made smaller to fit. The button beside each slider resets it to 100%.
+   The size of the ingredients, directions and notes, and of the title, from 50% to 200% of the layout's own. Drag the slider in steps of 5%, or type any whole percentage in the box beside it. Lines are spaced to match the text (on an index card the rules move apart with it), so larger text may need more cards. A title too long for the card is still made smaller to fit. The reset button resets it to 100%.
 
 **Title divider**
    The template's ornament, a solid, dashed, dotted or double line, or none, and its colour.
@@ -77,9 +84,15 @@ The full-page export is laid out like the recipe view, on US Letter (8.5 × 11 i
 
 The text is real PDF text, so it can be selected, copied and searched. It is set in Helvetica, one of the fonts every PDF reader has built in, in dark grey whatever the theme, so it prints well; property names take the accent colour of your Obsidian theme, as in the view. Accented letters, ``½``, ``¼``, ``¾`` and ``°`` print as they are; other fractions are written out (``⅓`` becomes ``1/3``), and characters Helvetica lacks, such as emoji, print as ``?``. Images in the body of the note are left out.
 
-Files
-=====
+Printing cards
+==============
 
-Cards are saved to the folder set in **Export folder** in the plugin settings (``Exports`` by default), named after the note: ``Apple Crisp.png``, then ``Apple Crisp 2.png`` for a second card, or ``Apple Crisp.pdf`` for a full page. Exporting again replaces the earlier files.
+The print options save the recipe's cards, in the current card design, as a US Letter PDF with two cards to a page and crop marks at their corners, then open it in your PDF viewer so you can print it. Print at **actual size** (not "fit to page") so the cards come out at exactly 6 × 4 inches, then cut along the crop marks.
+
+* **Print cards** puts the cards two to a page in order.
+* **Print cards double-sided** puts every second card on the back of the one before it: the first card's front, with the second card (the "(cont.)" card, or an index card's directions) behind it. Print on both sides, **flipping on the long edge** (most printers' default for portrait pages). The cards are centred across the page, so each back lands behind its front.
+
+
+Cards are saved to the folder set in **Export folder** in the plugin settings (``Exports`` by default), named after the note: ``Apple Crisp.png``, then ``Apple Crisp 2.png`` for a second card, ``Apple Crisp.pdf`` for a full page, or ``Apple Crisp (print).pdf`` and ``Apple Crisp (print, double-sided).pdf`` for print sheets. Exporting again replaces the earlier files.
 
 The PSD has the same layers as a card made by hand: a white background, then whichever of "Text Lines", "Title Line", "Ingredients Divider" and "Corner Accent" the design has, and text layers for the title, ingredients, directions and notes (one "Recipe" layer on an index card). Ornaments are editable vector shapes; lines and accents are pixel layers. When you open it, Photoshop asks to update the text layers; choose **Update**. Install the card's font first so the text keeps it: `Adamina <https://fonts.google.com/specimen/Adamina>`_ or `Swanky and Moo Moo <https://fonts.google.com/specimen/Swanky+and+Moo+Moo>`_. On an index card, headings are underlined with Photoshop's underline, so after an update it looks a little different from the inked line in the exported image.

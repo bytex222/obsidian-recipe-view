@@ -1,4 +1,4 @@
-import { App, DropdownComponent, Plugin, PluginSettingTab, Setting, TextComponent, ViewState, WorkspaceLeaf, WorkspaceWindow, addIcon, TFile, debounce } from 'obsidian';
+import { App, DropdownComponent, ExtraButtonComponent, Plugin, PluginSettingTab, Setting, SliderComponent, TextComponent, ViewState, WorkspaceLeaf, WorkspaceWindow, addIcon, TFile, debounce } from 'obsidian';
 import { DEFAULT_UNIT, UnitSystem, setUnitConfig, CUP_SPOON_PRESETS, isValidUnitRegex } from './quantities';
 import { DEFAULT_HEADING_ROUTING, HeadingRoutingSettings, isValidHeadingRegex, migrateHeadingSettings } from './headings';
 
@@ -8,8 +8,10 @@ import { SAMPLE_RECIPE } from './card-compose';
 import type { CardContent } from './card-layout';
 import {
 	ACCENT_LOCATION_NAMES, ACCENT_STYLE_NAMES, CARD_PRESETS, CardDesign, CardPresetId, DIVIDER_STYLE_NAMES,
-	FONT_TYPE_NAMES, LAYOUT_NAMES, TEXT_LINE_STYLE_NAMES, TEXT_SIZE_RANGE, applyPreset, cloneDesign, loadDesign, matchPreset,
+	FONT_TYPE_NAMES, LAYOUT_NAMES, SavedCardDesign, TEXT_LINE_STYLE_NAMES, TEXT_SIZE_RANGE, applyPreset, cloneDesign, findSaved,
+	loadDesign, matchPreset, matchSaved, normalizeSavedDesigns, normalizeSize, saveDesignAs,
 } from './card-design';
+import { DesignNameModal } from './design-name-modal';
 import { ImportRecipeModal } from './import-modal';
 import { getProperty, normalizeKey } from './properties';
 import store from './store';
@@ -35,6 +37,8 @@ interface RecipeViewPluginSettings extends HeadingRoutingSettings {
 	exportFolder: string;
 	/** The look of exported PNG and PSD cards. */
 	cardDesign: CardDesign;
+	/** Card designs the user saved by name, offered beside the presets. */
+	savedCardDesigns: SavedCardDesign[];
 	/** Vault folder recipes imported from the web are saved to. */
 	importFolder: string;
 }
@@ -85,6 +89,7 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	convertCookingTemps: false,
 	exportFolder: 'Exports',
 	cardDesign: cloneDesign(CARD_PRESETS.classic.design),
+	savedCardDesigns: [],
 	importFolder: 'Imports',
 }
 
@@ -170,6 +175,16 @@ export default class RecipeViewPlugin extends Plugin {
 			id: "export-recipe-page-pdf",
 			name: "Export recipe as full page (PDF)",
 			checkCallback: exportCommand("pdf"),
+		});
+		this.addCommand({
+			id: "print-recipe-cards",
+			name: "Print recipe cards, 2 per page (PDF)",
+			checkCallback: exportCommand("print"),
+		});
+		this.addCommand({
+			id: "print-recipe-cards-double-sided",
+			name: "Print recipe cards double-sided, 2 per page (PDF)",
+			checkCallback: exportCommand("print-duplex"),
 		});
 
 		// This adds a settings tab so the user can configure various aspects of the plugin
@@ -292,6 +307,7 @@ export default class RecipeViewPlugin extends Plugin {
 		this.settings.hiddenTags = (this.settings.hiddenTags ?? []).map((t) => t.trim()).filter((t) => t !== "");
 		// Earlier versions chose one of four fixed card styles; they become presets.
 		this.settings.cardDesign = loadDesign(saved ?? {});
+		this.settings.savedCardDesigns = normalizeSavedDesigns(saved?.savedCardDesigns);
 		const legacy = this.settings as unknown as Record<string, unknown>;
 		delete legacy.cardStyle;
 		delete legacy.momCornerArt;
@@ -443,7 +459,18 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 		const settings = this.plugin.settings;
 		const design = settings.cardDesign;
 		let presetDropdown: DropdownComponent | null = null;
-		const showPreset = () => presetDropdown?.setValue(matchPreset(design) ?? 'custom');
+		/** The dropdown's value for a design: a preset id, "saved:<n>", or "custom". */
+		const designChoice = () => {
+			// A saved design shows by its own name, even if it equals a preset.
+			const at = matchSaved(design, settings.savedCardDesigns);
+			return at >= 0 ? `saved:${at}` : matchPreset(design) ?? 'custom';
+		};
+		let deleteButton: ExtraButtonComponent | null = null;
+		const showPreset = () => {
+			const choice = designChoice();
+			presetDropdown?.setValue(choice);
+			deleteButton?.extraSettingsEl.toggle(choice.startsWith('saved:'));
+		};
 		let previewEl: HTMLElement | null = null;
 		const refreshPreview = debounce(() => {
 			if (previewEl) void this.renderPreview(previewEl);
@@ -458,21 +485,61 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 			}
 		};
 
-		const presets: Record<string, string> = {};
-		for (const [id, preset] of Object.entries(CARD_PRESETS)) presets[id] = preset.name;
-		presets.custom = 'Custom';
 		new Setting(el)
 			.setName('Card design')
-			.setDesc('The look of exported cards (PNG and PSD). Start from a preset, then change any part below.')
+			.setDesc('The look of exported cards (PNG, PSD and print sheets). Start from a preset or a saved design, then change any part below. Save a design to use it again later.')
 			.addDropdown((dropdown) => {
 				presetDropdown = dropdown;
-				dropdown.addOptions(presets).onChange(async (value) => {
-					if (!(value in CARD_PRESETS)) return;
-					settings.cardDesign = applyPreset(value as CardPresetId, design);
+				const group = (label: string) => dropdown.selectEl.createEl('optgroup', { attr: { label } });
+				const presets = group('Presets');
+				for (const [id, preset] of Object.entries(CARD_PRESETS)) {
+					presets.createEl('option', { value: id, text: preset.name });
+				}
+				if (settings.savedCardDesigns.length > 0) {
+					const saved = group('Saved designs');
+					settings.savedCardDesigns.forEach((d, i) => saved.createEl('option', { value: `saved:${i}`, text: d.name }));
+				}
+				dropdown.addOption('custom', 'Custom (unsaved)');
+				dropdown.onChange(async (value) => {
+					if (value in CARD_PRESETS) {
+						settings.cardDesign = applyPreset(value as CardPresetId, design);
+					} else if (value.startsWith('saved:')) {
+						const saved = settings.savedCardDesigns[Number(value.slice(6))];
+						if (!saved) return;
+						settings.cardDesign = cloneDesign(saved.design);
+					} else {
+						return;
+					}
 					await changed(true);
 				});
-				showPreset();
+			})
+			.addExtraButton((button) => button
+				.setIcon('save')
+				.setTooltip('Save this design')
+				.onClick(() => {
+					const at = matchSaved(design, settings.savedCardDesigns);
+					const initial = at >= 0 ? settings.savedCardDesigns[at].name : '';
+					new DesignNameModal(this.app, initial,
+						(name) => findSaved(settings.savedCardDesigns, name) !== undefined,
+						async (name) => {
+							settings.savedCardDesigns = saveDesignAs(settings.savedCardDesigns, name, design);
+							await changed(true);
+						}).open();
+				}))
+			.addExtraButton((button) => {
+				deleteButton = button;
+				button
+					.setIcon('trash')
+					.setTooltip('Delete this saved design')
+					.onClick(async () => {
+						const at = matchSaved(design, settings.savedCardDesigns);
+						if (at < 0) return;
+						// The design stays in use; it just isn't saved any more.
+						settings.savedCardDesigns = settings.savedCardDesigns.filter((_, i) => i !== at);
+						await changed(true);
+					});
 			});
+		showPreset();
 
 		previewEl = el.createDiv({ cls: 'recipe-card-preview' });
 		void this.renderPreview(previewEl);
@@ -504,24 +571,65 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 					design.font.color = value;
 					await changed();
 				}));
-		const sizeSlider = (name: string, desc: string, key: 'size' | 'titleSize') => new Setting(el)
-			.setName(name)
-			.setDesc(desc)
-			.addSlider((slider) => slider
-				.setLimits(TEXT_SIZE_RANGE.min, TEXT_SIZE_RANGE.max, TEXT_SIZE_RANGE.step)
-				.setValue(design.font[key])
-				.setDynamicTooltip()
-				.onChange(async (value) => {
-					design.font[key] = value;
-					await changed();
-				}))
-			.addExtraButton((button) => button
-				.setIcon('reset')
-				.setTooltip('Reset to 100%')
-				.onClick(async () => {
-					design.font[key] = 100;
-					await changed(true);
-				}));
+		const sizeSlider = (name: string, desc: string, key: 'size' | 'titleSize') => {
+			let slider: SliderComponent | null = null;
+			let box: TextComponent | null = null;
+			/** Set while the box moves the slider, so the slider doesn't round what's being typed. */
+			let typing = false;
+			const setting = new Setting(el)
+				.setName(name)
+				.setDesc(desc)
+				.addSlider((s) => {
+					slider = s;
+					s.setLimits(TEXT_SIZE_RANGE.min, TEXT_SIZE_RANGE.max, TEXT_SIZE_RANGE.step)
+						.setValue(design.font[key])
+						.onChange(async (value) => {
+							if (typing) return;
+							design.font[key] = value;
+							box?.setValue(String(value));
+							await changed();
+						});
+				})
+				.addText((text) => {
+					box = text;
+					text.inputEl.type = 'number';
+					text.inputEl.min = String(TEXT_SIZE_RANGE.min);
+					text.inputEl.max = String(TEXT_SIZE_RANGE.max);
+					text.inputEl.addClass('recipe-card-size-input');
+					text.setValue(String(design.font[key]))
+						.onChange(async (value) => {
+							// Apply sizes as they're typed, once they're in range; the
+							// box is tidied up when it loses focus.
+							const n = parseFloat(value);
+							if (!Number.isFinite(n) || n < TEXT_SIZE_RANGE.min || n > TEXT_SIZE_RANGE.max) return;
+							design.font[key] = normalizeSize(n, design.font[key]);
+							typing = true;
+							slider?.setValue(design.font[key]);
+							typing = false;
+							await changed();
+						});
+					text.inputEl.addEventListener('blur', async () => {
+						const size = normalizeSize(text.getValue(), design.font[key]);
+						text.setValue(String(size));
+						if (size === design.font[key]) return;
+						design.font[key] = size;
+						typing = true;
+						slider?.setValue(size);
+						typing = false;
+						await changed();
+					});
+				})
+				.addExtraButton((button) => button
+					.setIcon('reset')
+					.setTooltip('Reset to 100%')
+					.onClick(async () => {
+						design.font[key] = 100;
+						await changed(true);
+					}));
+			const unit = setting.controlEl.createSpan({ cls: 'recipe-card-size-unit', text: '%' });
+			(box as TextComponent | null)?.inputEl.after(unit);
+			return setting;
+		};
 		sizeSlider('Text size', 'Size of the ingredients, directions and notes, as a percentage of the layout\'s own. Lines are spaced to match, so larger text may need more cards.', 'size');
 		sizeSlider('Title size', 'Size of the title, as a percentage of the layout\'s own. A title too long for the card is still made smaller to fit.', 'titleSize');
 		if (design.font.type === 'custom') {
@@ -871,7 +979,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName('Export folder')
-			.setDesc('Vault folder that exported recipe cards (PNG or PSD) and full pages (PDF) are saved to, named after the note. Exporting again replaces the earlier files. Leave blank for the vault root.')
+			.setDesc('Vault folder that exported recipe cards (PNG or PSD), full pages and print sheets (PDF) are saved to, named after the note. Exporting again replaces the earlier files. Leave blank for the vault root.')
 			.addText((text) =>
 				text
 					.setPlaceholder('Exports')

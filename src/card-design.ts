@@ -84,7 +84,7 @@ export const FONT_TYPE_NAMES: Record<CardFontType, string> = {
 	custom: "Installed font…",
 };
 
-/** The range text sizes may be set in, as percentages. */
+/** The range text sizes may be set in, as percentages; the slider moves in steps, typed sizes in whole percents. */
 export const TEXT_SIZE_RANGE = { min: 50, max: 200, step: 5 };
 
 export type CardPresetId = "classic" | "plain" | "lined" | "mom";
@@ -185,12 +185,12 @@ function oneOf<T extends string>(value: unknown, names: Record<T, string>, fallb
 	return typeof value === "string" && value in names ? value as T : fallback;
 }
 
-/** A text size percentage within range, rounded to its step; otherwise the fallback. */
+/** A text size percentage within range, rounded to a whole percent; otherwise the fallback. */
 export function normalizeSize(value: unknown, fallback: number): number {
 	const n = typeof value === "number" ? value : typeof value === "string" ? parseFloat(value) : NaN;
 	if (!Number.isFinite(n)) return fallback;
-	const { min, max, step } = TEXT_SIZE_RANGE;
-	return Math.min(max, Math.max(min, Math.round(n / step) * step));
+	const { min, max } = TEXT_SIZE_RANGE;
+	return Math.min(max, Math.max(min, Math.round(n)));
 }
 
 /** "#rgb" or "#rrggbb", lower-cased to "#rrggbb"; otherwise the fallback. */
@@ -254,4 +254,50 @@ export function loadDesign(saved: { cardDesign?: unknown; cardStyle?: unknown; m
 	const design = cloneDesign(CARD_PRESETS[id].design);
 	if (typeof saved.momCornerArt === "string") design.accent.image = saved.momCornerArt.trim();
 	return design;
+}
+
+/** A design the user saved under a name, offered beside the presets. */
+export interface SavedCardDesign {
+	name: string;
+	design: CardDesign;
+}
+
+/** Names match regardless of case and surrounding spaces. */
+function sameName(a: string, b: string): boolean {
+	return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** Valid saved designs from settings: named, complete, and one per name (the first kept). */
+export function normalizeSavedDesigns(value: unknown): SavedCardDesign[] {
+	if (!Array.isArray(value)) return [];
+	const out: SavedCardDesign[] = [];
+	for (const item of value) {
+		const raw = part(item);
+		const name = typeof raw?.name === "string" ? raw.name.trim() : "";
+		if (!name || !part(raw?.design) || out.some((d) => sameName(d.name, name))) continue;
+		out.push({ name, design: normalizeDesign(raw?.design) });
+	}
+	return out;
+}
+
+/**
+ * Which saved design a design is, as an index, or -1. Unlike presets, a saved
+ * design's image path counts when it uses an image accent.
+ */
+export function matchSaved(design: CardDesign, saved: SavedCardDesign[]): number {
+	return saved.findIndex(({ design: d }) => sameDesign(design, d)
+		&& (design.accent.style !== "image" || design.accent.image === d.accent.image));
+}
+
+/** Save a copy of `design` as `name`, replacing a saved design of the same name. */
+export function saveDesignAs(saved: SavedCardDesign[], name: string, design: CardDesign): SavedCardDesign[] {
+	const entry = { name: name.trim(), design: cloneDesign(design) };
+	const at = saved.findIndex((d) => sameName(d.name, name));
+	if (at < 0) return [...saved, entry];
+	return saved.map((d, i) => (i === at ? entry : d));
+}
+
+/** The saved design named `name`, if there is one. */
+export function findSaved(saved: SavedCardDesign[], name: string): SavedCardDesign | undefined {
+	return saved.find((d) => sameName(d.name, name));
 }
