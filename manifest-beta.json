@@ -1,7 +1,7 @@
 {
 	"id": "recipe-cards",
 	"name": "Recipe cards",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"minAppVersion": "1.4.0",
 	"description": "Cook from your notes as interactive recipe cards: scale servings, convert metric, imperial and US units and °C/°F, check off ingredients, track steps, and save scaled quantities back to the note.",
 	"author": "Bytex",
