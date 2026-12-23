@@ -8,6 +8,16 @@ export const CARD_WIDTH = 7200;
 export const CARD_HEIGHT = 4800;
 export const CARD_DPI = 1200;
 
+/** Geometry for designs without the template's ornaments. */
+export const PLAIN = {
+	/** Both columns start on this baseline, with no ornaments to line up with. */
+	firstBaseline: 1019,
+	/** A line under the title, in place of the ornament. */
+	titleRule: { y: 600 },
+	/** A vertical line between the ingredients and the directions, in place of the ornament. */
+	separator: { top: 880, bottom: 4440 },
+};
+
 /** The template's text layers are point text scaled by this transform. */
 export const PSD_TEXT_SCALE = 3.631578947368421;
 

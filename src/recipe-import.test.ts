@@ -177,9 +177,9 @@ describe("writing the note", () => {
 
 	test("embeds a downloaded photo at the top instead of linking the site's", () => {
 		const r = parseRecipePage(page(JSON.stringify(recipe)), "https://x.com")!;
-		const md = recipeMarkdown(r, { imagePath: "Imported recipes/Images/Banana Bread.jpg" });
+		const md = recipeMarkdown(r, { imagePath: "Imports/Images/Banana Bread.jpg" });
 		expect(md).not.toContain("image:");
-		expect(md).toContain("---\n\n![[Imported recipes/Images/Banana Bread.jpg]]\n\nMoist and easy.\n");
+		expect(md).toContain("---\n\n![[Imports/Images/Banana Bread.jpg]]\n\nMoist and easy.\n");
 	});
 
 	test("recognises downloaded image types", () => {

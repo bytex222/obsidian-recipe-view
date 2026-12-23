@@ -1,31 +1,38 @@
-import { App, TFile, normalizePath, requestUrl } from "obsidian";
+import { App, Notice, TFile, normalizePath, requestUrl } from "obsidian";
 import fontData from "../assets/fonts/Adamina-Regular.ttf";
-import { CardLayout, ExportBlockInfo, Measure, SourceBlock, buildCardContent, layoutCards } from "./card-layout";
-import { cardFont, drawCard } from "./card-render";
+import handwritingData from "../assets/fonts/SwankyandMooMoo-Regular.ttf";
+import momBerriesData from "../assets/images/mom-berries.png";
+import { CornerArt } from "./card-accent";
+import { SWANKY_FAMILY, composeCards, resolveFont } from "./card-compose";
+import { CardDesign } from "./card-design";
+import { CardContent, ExportBlockInfo, Measure, SourceBlock, buildCardContent } from "./card-layout";
+import { CardLayer, cardFont, drawLayers } from "./card-render";
 import { CanvasEnv, buildCardPsd } from "./card-psd";
 import { CARD_DPI, CARD_HEIGHT, CARD_WIDTH, FONT_FAMILY } from "./card-template";
 import { setPngDpi } from "./png-dpi";
-import { PAGE, PAGE_POINTS, PageProperty, buildPageContent, layoutPages } from "./page-layout";
+import { PAGE, PAGE_POINTS, PageProperty, buildPageContent, cssColorToHex, layoutPages } from "./page-layout";
 import { pagePdf, pdfPageMeasure } from "./page-pdf";
 import { PdfImage, buildPdf } from "./pdf";
 
 export type CardExportFormat = "png" | "psd" | "pdf";
 
-let fontLoaded: Promise<void> | null = null;
+const fontsLoaded = new Map<string, Promise<void>>();
 
-/** Register the bundled card font, once, so canvas text uses it. */
-function loadCardFont(): Promise<void> {
-	if (!fontLoaded) {
-		fontLoaded = (async () => {
-			const face = new FontFace(FONT_FAMILY, fontData);
+/** Register a bundled card font, once, so canvas text uses it. */
+function loadCardFont(family: string, data: Uint8Array): Promise<void> {
+	let loaded = fontsLoaded.get(family);
+	if (!loaded) {
+		loaded = (async () => {
+			const face = new FontFace(family, data);
 			await face.load();
 			// FontFaceSet.add is missing from this TypeScript version's DOM types.
 			(document.fonts as unknown as { add(face: FontFace): void }).add(face);
 		})();
+		fontsLoaded.set(family, loaded);
 		// Let a failed load be retried on the next export.
-		fontLoaded.catch(() => (fontLoaded = null));
+		loaded.catch(() => fontsLoaded.delete(family));
 	}
-	return fontLoaded;
+	return loaded;
 }
 
 function newCanvas(width: number, height: number): HTMLCanvasElement {
@@ -43,10 +50,10 @@ function context(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
 
 const DOM_CANVAS: CanvasEnv = { create: newCanvas, context };
 
-function createMeasure(): Measure {
+function createMeasure(family: string): Measure {
 	const ctx = context(newCanvas(1, 1));
 	return (text, size) => {
-		ctx.font = cardFont(size);
+		ctx.font = cardFont(size, family);
 		return ctx.measureText(text).width;
 	};
 }
@@ -86,9 +93,9 @@ function readSourceBlocks(root: HTMLElement, blocks: ExportBlockInfo[]): SourceB
 	return sources;
 }
 
-async function renderPng(card: CardLayout): Promise<ArrayBuffer> {
+async function renderPng(layers: CardLayer[]): Promise<ArrayBuffer> {
 	const canvas = newCanvas(CARD_WIDTH, CARD_HEIGHT);
-	drawCard(context(canvas), card);
+	drawLayers(context(canvas), layers);
 	const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
 	if (!blob) throw new Error("The card image couldn't be encoded");
 	const png = setPngDpi(new Uint8Array(await blob.arrayBuffer()), CARD_DPI);
@@ -163,11 +170,29 @@ export interface PageExportRequest {
 	baseName: string;
 }
 
+/** The colour the view shows property names in: the theme's accent. */
+function readAccent(root: HTMLElement): string {
+	const key = root.querySelector<HTMLElement>(".title-block .key");
+	const css = key ? getComputedStyle(key).color : "";
+	if (!css) return PAGE.colors.accent;
+	// Let the canvas resolve the colour, whatever syntax the browser serialises it in.
+	try {
+		const ctx = context(newCanvas(1, 1));
+		ctx.fillStyle = css;
+		ctx.fillRect(0, 0, 1, 1);
+		const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+		if (a > 0) return cssColorToHex(`rgb(${r}, ${g}, ${b})`) ?? PAGE.colors.accent;
+	} catch (e) {
+		console.warn("Recipe cards: couldn't read the accent colour", e);
+	}
+	return cssColorToHex(css) ?? PAGE.colors.accent;
+}
+
 /** Export the recipe as a Letter-size PDF styled like the view. Returns the path written. */
 export async function exportRecipePage(app: App, request: PageExportRequest): Promise<string> {
 	const photo = await loadPhoto(request.root);
 	const content = buildPageContent(request.title, readProperties(request.root), photo !== null,
-		readSourceBlocks(request.root, request.blocks));
+		readSourceBlocks(request.root, request.blocks), readAccent(request.root));
 	const pages = layoutPages(content, pdfPageMeasure).map((page) => pagePdf(page, photo));
 	const pdf = buildPdf(pages, { pageWidth: PAGE_POINTS.width, pageHeight: PAGE_POINTS.height, title: content.title });
 
@@ -188,25 +213,122 @@ export interface CardExportRequest {
 	/** File name without extension; later cards get " 2", " 3"… */
 	baseName: string;
 	format: Exclude<CardExportFormat, "pdf">;
+	design: CardDesign;
+}
+
+/** Load the accent image, or null (with a notice, unless quiet) if it can't be read. */
+async function loadCornerArt(app: App, path: string, quiet: boolean): Promise<CornerArt | null> {
+	if (!path.trim()) {
+		if (!quiet) new Notice("No image is set for the corner accent, so the card has drawn berries instead.");
+		return null;
+	}
+	const file = app.vault.getAbstractFileByPath(normalizePath(path.trim()));
+	try {
+		if (!(file instanceof TFile)) throw new Error("no such file");
+		const bitmap = await createImageBitmap(new Blob([await app.vault.readBinary(file)]));
+		return { image: bitmap, width: bitmap.width, height: bitmap.height };
+	} catch (e) {
+		if (quiet) return null;
+		console.warn("Recipe cards: couldn't load the corner accent image", e);
+		new Notice(`Couldn't load the corner accent image "${path}", so the card has drawn berries instead.`);
+		return null;
+	}
+}
+
+/** Decode the bundled scan of Mom's berries, or null (with a notice, unless quiet) if it can't be. */
+async function loadScanArt(quiet: boolean): Promise<CornerArt | null> {
+	try {
+		const bitmap = await createImageBitmap(new Blob([momBerriesData], { type: "image/png" }));
+		return { image: bitmap, width: bitmap.width, height: bitmap.height };
+	} catch (e) {
+		console.warn("Recipe cards: couldn't decode the scanned berries", e);
+		if (!quiet) new Notice("Couldn't load the scanned berries, so the card has drawn berries instead.");
+		return null;
+	}
+}
+
+/** Load the design's font, if it's one of the bundled ones. */
+async function loadDesignFont(design: CardDesign, quiet: boolean) {
+	if (design.font.type === "swanky") await loadCardFont(SWANKY_FAMILY, handwritingData);
+	else if (design.font.type === "adamina" || !design.font.custom) await loadCardFont(FONT_FAMILY, fontData);
+	else if (!quiet && !document.fonts.check(cardFont(12, design.font.custom))) {
+		new Notice(`The font "${design.font.custom}" may not be installed; the card could use a fallback font.`);
+	}
+}
+
+/** What drawing a design's cards needs: its font loaded and measured, and its accent image. */
+interface CardKit {
+	measure: Measure;
+	art: CornerArt | null;
+	dispose(): void;
+}
+
+/** Get a design ready to draw. `quiet` skips the notices, for the settings preview. */
+async function prepareDesign(app: App, design: CardDesign, quiet = false): Promise<CardKit> {
+	const style = design.accent.style;
+	const art = style === "image" ? await loadCornerArt(app, design.accent.image, quiet)
+		: style === "scan" ? await loadScanArt(quiet)
+		: null;
+	const dispose = () => {
+		if (art?.image instanceof ImageBitmap) art.image.close();
+	};
+	try {
+		await loadDesignFont(design, quiet);
+		return { measure: createMeasure(resolveFont(design.font).family), art, dispose };
+	} catch (e) {
+		dispose();
+		throw e;
+	}
+}
+
+/** The recipe as an open recipe view shows it, ready to lay out on cards. */
+export function readCardContent(root: HTMLElement, title: string, blocks: ExportBlockInfo[]): CardContent {
+	return buildCardContent(title, readSourceBlocks(root, blocks));
+}
+
+/**
+ * Small pictures of the cards a design makes of `content`, for the settings
+ * preview: `width` px wide each.
+ */
+export async function renderCardPreviews(
+	app: App, design: CardDesign, content: CardContent, width: number,
+): Promise<HTMLCanvasElement[]> {
+	const kit = await prepareDesign(app, design, true);
+	try {
+		const scale = width / CARD_WIDTH;
+		return composeCards(content, { design, measure: kit.measure, art: kit.art }).map((layers) => {
+			const canvas = newCanvas(width, CARD_HEIGHT * scale);
+			const ctx = context(canvas);
+			ctx.scale(scale, scale);
+			drawLayers(ctx, layers);
+			return canvas;
+		});
+	} finally {
+		kit.dispose();
+	}
 }
 
 /** Export the recipe as one or more 6 × 4 cards. Returns the paths written. */
 export async function exportRecipeCards(app: App, request: CardExportRequest): Promise<string[]> {
-	await loadCardFont();
-	const measure = createMeasure();
+	const { design } = request;
 	const content = buildCardContent(request.title, readSourceBlocks(request.root, request.blocks));
-	const cards = layoutCards(content, measure);
+	const kit = await prepareDesign(app, design);
+	try {
+		const cards = composeCards(content, { design, measure: kit.measure, art: kit.art });
 
-	const folder = exportFolderPath(request.folder);
-	await ensureFolder(app, folder);
+		const folder = exportFolderPath(request.folder);
+		await ensureFolder(app, folder);
 
-	const paths: string[] = [];
-	for (const [i, card] of cards.entries()) {
-		const name = `${request.baseName}${i > 0 ? ` ${i + 1}` : ""}.${request.format}`;
-		const path = normalizePath(folder ? `${folder}/${name}` : name);
-		const data = request.format === "png" ? await renderPng(card) : buildCardPsd(card, measure, DOM_CANVAS);
-		await writeBinary(app, path, data);
-		paths.push(path);
+		const paths: string[] = [];
+		for (const [i, layers] of cards.entries()) {
+			const name = `${request.baseName}${i > 0 ? ` ${i + 1}` : ""}.${request.format}`;
+			const path = normalizePath(folder ? `${folder}/${name}` : name);
+			const data = request.format === "png" ? await renderPng(layers) : buildCardPsd(layers, DOM_CANVAS);
+			await writeBinary(app, path, data);
+			paths.push(path);
+		}
+		return paths;
+	} finally {
+		kit.dispose();
 	}
-	return paths;
 }

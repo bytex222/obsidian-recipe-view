@@ -157,28 +157,28 @@ export function wrapText(
 	return lines;
 }
 
-function blockLines(block: CardBlock, width: number, measure: Measure): CardLine[] {
+function blockLines(block: CardBlock, width: number, measure: Measure, m: BodyMetrics): CardLine[] {
 	if (block.kind === "item") {
 		const wrapped = wrapText(
 			`${block.marker} ${block.text}`,
 			(i) => (i === 0 ? width : width - BODY.tab),
 			measure,
-			BODY.size,
+			m.size,
 		);
 		return wrapped.map((text, i) => ({ text, tabs: i === 0 ? 0 : 1 }));
 	}
-	return wrapText(block.text, () => width, measure, BODY.size).map((text) => ({ text, tabs: 0 }));
+	return wrapText(block.text, () => width, measure, m.size).map((text) => ({ text, tabs: 0 }));
 }
 
-function noteLines(note: string, bulleted: boolean, width: number, measure: Measure): CardLine[] {
+function noteLines(note: string, bulleted: boolean, width: number, measure: Measure, m: BodyMetrics): CardLine[] {
 	if (!bulleted) {
-		return wrapText(note, () => width - BODY.tab, measure, BODY.size).map((text) => ({ text, tabs: 1 }));
+		return wrapText(note, () => width - BODY.tab, measure, m.size).map((text) => ({ text, tabs: 1 }));
 	}
 	return wrapText(
 		`\u2022 ${note}`,
 		(i) => width - BODY.tab * (i === 0 ? 1 : 2),
 		measure,
-		BODY.size,
+		m.size,
 	).map((text, i) => ({ text, tabs: i === 0 ? 1 : 2 }));
 }
 
@@ -192,15 +192,15 @@ interface Unit {
 	keepWithNext: boolean;
 }
 
-function blockUnits(blocks: CardBlock[], measure: Measure, spaced: boolean): Unit[] {
+function blockUnits(blocks: CardBlock[], measure: Measure, spaced: boolean, m: BodyMetrics): Unit[] {
 	return blocks.map((block, i) => ({
-		layout: (width: number) => blockLines(block, width, measure),
+		layout: (width: number) => blockLines(block, width, measure, m),
 		spaceBefore: spaced && block.kind === "heading" && i > 0,
 		keepWithNext: block.kind === "heading",
 	}));
 }
 
-function noteUnits(notes: string[], measure: Measure): Unit[] {
+function noteUnits(notes: string[], measure: Measure, m: BodyMetrics): Unit[] {
 	if (notes.length === 0) return [];
 	const bulleted = notes.length > 1;
 	const header: Unit = {
@@ -209,7 +209,7 @@ function noteUnits(notes: string[], measure: Measure): Unit[] {
 		keepWithNext: true,
 	};
 	return [header, ...notes.map((note) => ({
-		layout: (width: number) => noteLines(note, bulleted, width, measure),
+		layout: (width: number) => noteLines(note, bulleted, width, measure, m),
 		spaceBefore: false,
 		keepWithNext: false,
 	}))];
@@ -247,8 +247,10 @@ function fillColumn(queue: Unit[], capacity: number, width: number): CardLine[] 
 }
 
 /** A block whose last line sits on the last baseline of its column. */
-function footBlock(x: number, firstBaseline: number, columnCapacity: number, lines: CardLine[]): CardTextBlock {
-	return { x, firstBaseline: firstBaseline + (columnCapacity - lines.length) * BODY.lineHeight, lines };
+function footBlock(
+	x: number, firstBaseline: number, columnCapacity: number, lines: CardLine[], m: BodyMetrics,
+): CardTextBlock {
+	return { x, firstBaseline: firstBaseline + (columnCapacity - lines.length) * m.lineHeight, lines };
 }
 
 /** Whether `lines` fit below `used` lines of a column, after a blank line. */
@@ -256,40 +258,75 @@ function fitsUnder(used: number, columnCapacity: number, lines: CardLine[]): boo
 	return used + 1 + lines.length <= columnCapacity;
 }
 
-function capacity(firstBaseline: number): number {
-	return Math.floor((BODY.lastBaseline - firstBaseline) / BODY.lineHeight) + 1;
+function capacity(firstBaseline: number, m: BodyMetrics, lastBaseline = BODY.lastBaseline): number {
+	return Math.max(0, Math.floor((lastBaseline - firstBaseline) / m.lineHeight) + 1);
 }
 
-function lineWidth(line: CardLine, measure: Measure): number {
-	return line.tabs * BODY.tab + measure(line.text, BODY.size);
+function lineWidth(line: CardLine, measure: Measure, m: BodyMetrics): number {
+	return line.tabs * BODY.tab + measure(line.text, m.size);
 }
 
 /**
  * Lay the recipe out on as many cards as it needs. Blank lines before
  * subheadings are dropped when that saves a second card.
  */
-export function layoutCards(content: CardContent, measure: Measure): CardLayout[] {
-	const spaced = layoutWithSpacing(content, measure, true);
+export function layoutCards(content: CardContent, measure: Measure, options: CardLayoutOptions = {}): CardLayout[] {
+	const spaced = layoutWithSpacing(content, measure, true, options);
 	if (spaced.length === 1) return spaced;
-	const compact = layoutWithSpacing(content, measure, false);
+	const compact = layoutWithSpacing(content, measure, false, options);
 	return compact.length < spaced.length ? compact : spaced;
 }
 
-function layoutWithSpacing(content: CardContent, measure: Measure, spaced: boolean): CardLayout[] {
-	const leftQueue = blockUnits(content.ingredients, measure, spaced);
-	const stepsQueue = blockUnits(content.steps, measure, spaced);
-	const notesQueue = noteUnits(content.notes, measure);
-	const leftWidth = DIVIDER.maxX - DIVIDER.gap - LEFT_COLUMN.x;
-	const leftCapacity = capacity(LEFT_COLUMN.firstBaseline);
-	const rightCapacity = capacity(RIGHT_COLUMN.firstBaseline);
+/** Size and line spacing of the body text. */
+export interface BodyMetrics {
+	size: number;
+	lineHeight: number;
+}
 
+/** The template's body text: 35.8 pt with 200% leading. */
+export const TEMPLATE_BODY: BodyMetrics = { size: BODY.size, lineHeight: BODY.lineHeight };
+
+export interface CardLayoutOptions {
+	/** Body text size and spacing; the template's by default. */
+	body?: BodyMetrics;
+	/** Largest title size; the template's by default. */
+	titleSize?: number;
+	/**
+	 * Start both columns on this baseline, so their lines share one ruling,
+	 * instead of the template's two.
+	 */
+	firstBaseline?: number;
+	/** Room taken on the first card, by a corner accent. */
+	firstCard?: {
+		/** Lowest baseline in the ingredients column. */
+		leftLastBaseline?: number;
+		/** Lowest baseline in the directions column. */
+		rightLastBaseline?: number;
+		/** Widest the title may be. */
+		titleMaxWidth?: number;
+	};
+}
+
+function layoutWithSpacing(
+	content: CardContent, measure: Measure, spaced: boolean, options: CardLayoutOptions,
+): CardLayout[] {
+	const m = options.body ?? TEMPLATE_BODY;
+	const leftQueue = blockUnits(content.ingredients, measure, spaced, m);
+	const stepsQueue = blockUnits(content.steps, measure, spaced, m);
+	const notesQueue = noteUnits(content.notes, measure, m);
+	const leftWidth = DIVIDER.maxX - DIVIDER.gap - LEFT_COLUMN.x;
+	const leftFirst = options.firstBaseline ?? LEFT_COLUMN.firstBaseline;
+	const rightFirst = options.firstBaseline ?? RIGHT_COLUMN.firstBaseline;
 	const cards: CardLayout[] = [];
 	do {
+		const first = cards.length === 0 ? options.firstCard : undefined;
+		const leftCapacity = capacity(leftFirst, m, first?.leftLastBaseline);
+		const rightCapacity = capacity(rightFirst, m, first?.rightLastBaseline);
 		const leftLines = fillColumn(leftQueue, leftCapacity, leftWidth);
 		let dividerX: number | null = null;
 		let rightX = LEFT_COLUMN.x;
 		if (leftLines.length > 0) {
-			const widest = Math.max(...leftLines.map((l) => lineWidth(l, measure)));
+			const widest = Math.max(...leftLines.map((l) => lineWidth(l, measure, m)));
 			dividerX = Math.round(Math.min(DIVIDER.maxX, Math.max(DIVIDER.minX, LEFT_COLUMN.x + widest + DIVIDER.gap)));
 			rightX = dividerX + RIGHT_COLUMN.offsetFromDivider;
 		}
@@ -303,15 +340,15 @@ function layoutWithSpacing(content: CardContent, measure: Measure, spaced: boole
 			const under = underWidth === null ? null : notesQueue.flatMap((u) => u.layout(underWidth));
 			if (stepLines.length > 0 && fitsUnder(stepLines.length, rightCapacity, beside)) {
 				// Notes sit at the foot of the directions, as in the template.
-				notes = footBlock(rightX, RIGHT_COLUMN.firstBaseline, rightCapacity, beside);
+				notes = footBlock(rightX, rightFirst, rightCapacity, beside, m);
 				notesQueue.length = 0;
 			} else if (under && fitsUnder(leftLines.length, leftCapacity, under)) {
 				// No room beside the directions: use the foot of the ingredients.
-				notes = footBlock(LEFT_COLUMN.x, LEFT_COLUMN.firstBaseline, leftCapacity, under);
+				notes = footBlock(LEFT_COLUMN.x, leftFirst, leftCapacity, under, m);
 				notesQueue.length = 0;
 			} else if (stepLines.length === 0) {
 				const lines = fillColumn(notesQueue, rightCapacity, rightWidth);
-				notes = { x: rightX, firstBaseline: RIGHT_COLUMN.firstBaseline, lines };
+				notes = { x: rightX, firstBaseline: rightFirst, lines };
 			}
 		}
 
@@ -320,19 +357,21 @@ function layoutWithSpacing(content: CardContent, measure: Measure, spaced: boole
 			titleSize: 0,
 			dividerX,
 			ingredients: leftLines.length > 0
-				? { x: LEFT_COLUMN.x, firstBaseline: LEFT_COLUMN.firstBaseline, lines: leftLines }
+				? { x: LEFT_COLUMN.x, firstBaseline: leftFirst, lines: leftLines }
 				: null,
 			directions: stepLines.length > 0
-				? { x: rightX, firstBaseline: RIGHT_COLUMN.firstBaseline, lines: stepLines }
+				? { x: rightX, firstBaseline: rightFirst, lines: stepLines }
 				: null,
 			notes,
 		});
 	} while (leftQueue.length > 0 || stepsQueue.length > 0 || notesQueue.length > 0);
 
-	for (const card of cards) {
-		const width = measure(card.title, TITLE.size);
-		card.titleSize = width > TITLE.maxWidth ? TITLE.size * TITLE.maxWidth / width : TITLE.size;
-	}
+	cards.forEach((card, i) => {
+		const maxWidth = Math.min(TITLE.maxWidth, (i === 0 ? options.firstCard?.titleMaxWidth : undefined) ?? Infinity);
+		const size = options.titleSize ?? TITLE.size;
+		const width = measure(card.title, size);
+		card.titleSize = width > maxWidth ? size * maxWidth / width : size;
+	});
 	return cards;
 }
 

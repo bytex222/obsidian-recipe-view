@@ -57,6 +57,7 @@ The [Style Settings](https://github.com/mgmeyers/obsidian-style-settings) plugin
 ## Attribution
 - Recipe cards is a fork of [Recipe View](https://github.com/lachsh/obsidian-recipe-view) by Lachlan Holden and its contributors, used under the MIT License. It can be installed alongside the original.
 - Exported cards are set in [Adamina](https://fonts.google.com/specimen/Adamina) by Cyreal, bundled under the SIL Open Font License 1.1 (see `assets/fonts/OFL.txt`).
+- Mom's style cards are set in [Swanky and Moo Moo](https://fonts.google.com/specimen/Swanky+and+Moo+Moo) by Kimberly Geswein, bundled under the SIL Open Font License 1.1 (see `assets/fonts/OFL-SwankyandMooMoo.txt`).
 - PSD files are written with [ag-psd](https://github.com/Agamnentzar/ag-psd) by Agamnentzar, used under the MIT License.
 - Recipes used in the screenshot examples
     - [Tasty.co's Chewy Chocolate Chip Cookies  ](https://tasty.co/recipe/the-best-chewy-chocolate-chip-cookies)

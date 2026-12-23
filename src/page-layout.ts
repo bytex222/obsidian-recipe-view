@@ -44,7 +44,7 @@ export const PAGE = {
 		text: "#222222",
 		heading: "#111111",
 		muted: "#6b6b6b",
-		/** Obsidian's default accent, for property names as in the view. */
+		/** Obsidian's default accent, for property names when the view's isn't known. */
 		accent: "#7852ee",
 	},
 };
@@ -65,6 +65,8 @@ export interface PageContent {
 	title: string;
 	properties: PageProperty[];
 	hasPhoto: boolean;
+	/** Colour of the property names, as the view's accent. */
+	accent: string;
 	side: PageBlock[];
 	main: PageBlock[];
 }
@@ -97,6 +99,21 @@ export interface PageLayout {
 	ops: PageOp[];
 }
 
+/**
+ * A computed CSS colour (`rgb(…)`, `rgba(…)` or `#rrggbb`) as `#rrggbb`, or
+ * null if it can't be read or is fully transparent.
+ */
+export function cssColorToHex(css: string | null | undefined): string | null {
+	const value = (css ?? "").trim();
+	if (/^#[0-9a-f]{6}$/i.test(value)) return value.toLowerCase();
+	const m = value.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+	if (!m) return null;
+	if (m[4] !== undefined && parseFloat(m[4]) === 0) return null;
+	return "#" + [m[1], m[2], m[3]]
+		.map((c) => Math.max(0, Math.min(255, Math.round(parseFloat(c)))).toString(16).padStart(2, "0"))
+		.join("");
+}
+
 /** Collapse whitespace the way the rendered view does. */
 export function normalizePageText(text: string): string {
 	return text.replace(/\s+/g, " ").trim();
@@ -108,6 +125,7 @@ export function buildPageContent(
 	properties: PageProperty[],
 	hasPhoto: boolean,
 	blocks: SourceBlock[],
+	accent: string = PAGE.colors.accent,
 ): PageContent {
 	const content: PageContent = {
 		title: normalizePageText(title),
@@ -115,6 +133,7 @@ export function buildPageContent(
 			.map((p) => ({ key: normalizePageText(p.key), value: normalizePageText(p.value) }))
 			.filter((p) => p.key !== "" && p.value !== ""),
 		hasPhoto,
+		accent,
 		side: [],
 		main: [],
 	};
@@ -230,7 +249,7 @@ interface Run {
 }
 
 /** Flow property runs (name, then value words) into lines, keeping a property together when it fits. */
-function propertyLines(properties: PageProperty[], width: number, measure: PageMeasure): Run[][][] {
+function propertyLines(properties: PageProperty[], accent: string, width: number, measure: PageMeasure): Run[][][] {
 	const size = PAGE.propertySize;
 	const space = measure(" ", size, false);
 	const lines: Run[][][] = [];
@@ -241,7 +260,7 @@ function propertyLines(properties: PageProperty[], width: number, measure: PageM
 
 	for (const property of properties) {
 		const words: Run[] = [
-			{ text: property.key, bold: true, color: PAGE.colors.accent },
+			{ text: property.key, bold: true, color: accent },
 			...property.value.split(" ").map((text) => ({ text, bold: false, color: PAGE.colors.text })),
 		];
 		const gap = line.length > 0 ? PAGE.propertyGap : 0;
@@ -291,7 +310,7 @@ function headerOps(content: PageContent, width: number, measure: PageMeasure, op
 	const propSize = PAGE.propertySize;
 	const space = measure(" ", propSize, false);
 	if (content.properties.length > 0) y += pt(6);
-	for (const line of propertyLines(content.properties, textWidth, measure)) {
+	for (const line of propertyLines(content.properties, content.accent, textWidth, measure)) {
 		y += propSize * PAGE.propertyLineHeight;
 		let at = x;
 		line.forEach((property, p) => {

@@ -1,9 +1,15 @@
-import { App, Plugin, PluginSettingTab, Setting, TextComponent, ViewState, WorkspaceLeaf, WorkspaceWindow, addIcon, TFile, debounce } from 'obsidian';
+import { App, DropdownComponent, Plugin, PluginSettingTab, Setting, TextComponent, ViewState, WorkspaceLeaf, WorkspaceWindow, addIcon, TFile, debounce } from 'obsidian';
 import { DEFAULT_UNIT, UnitSystem, setUnitConfig, CUP_SPOON_PRESETS, isValidUnitRegex } from './quantities';
 import { DEFAULT_HEADING_ROUTING, HeadingRoutingSettings, isValidHeadingRegex, migrateHeadingSettings } from './headings';
 
 import { RecipeView, VIEW_TYPE_RECIPE } from './recipe-view';
-import type { CardExportFormat } from './card-export';
+import { CardExportFormat, renderCardPreviews } from './card-export';
+import { SAMPLE_RECIPE } from './card-compose';
+import type { CardContent } from './card-layout';
+import {
+	ACCENT_LOCATION_NAMES, ACCENT_STYLE_NAMES, CARD_PRESETS, CardDesign, CardPresetId, DIVIDER_STYLE_NAMES,
+	FONT_TYPE_NAMES, LAYOUT_NAMES, TEXT_LINE_STYLE_NAMES, TEXT_SIZE_RANGE, applyPreset, cloneDesign, loadDesign, matchPreset,
+} from './card-design';
 import { ImportRecipeModal } from './import-modal';
 import { getProperty, normalizeKey } from './properties';
 import store from './store';
@@ -27,6 +33,8 @@ interface RecipeViewPluginSettings extends HeadingRoutingSettings {
 	convertCookingTemps: boolean;
 	/** Vault folder recipe card exports are written to. */
 	exportFolder: string;
+	/** The look of exported PNG and PSD cards. */
+	cardDesign: CardDesign;
 	/** Vault folder recipes imported from the web are saved to. */
 	importFolder: string;
 }
@@ -75,8 +83,9 @@ export const DEFAULT_SETTINGS: RecipeViewPluginSettings = {
 	tspMl: CUP_SPOON_PRESETS[UnitSystem.METRIC].tspMl,
 	tag: '',
 	convertCookingTemps: false,
-	exportFolder: 'Recipe card exports',
-	importFolder: 'Imported recipes',
+	exportFolder: 'Exports',
+	cardDesign: cloneDesign(CARD_PRESETS.classic.design),
+	importFolder: 'Imports',
 }
 
 export default class RecipeViewPlugin extends Plugin {
@@ -144,7 +153,7 @@ export default class RecipeViewPlugin extends Plugin {
 		};
 		this.addCommand({
 			id: "export-recipe-card-png",
-			name: "Export recipe card as image (PNG)",
+			name: "Export recipe card (PNG)",
 			checkCallback: exportCommand("png"),
 		});
 		this.addCommand({
@@ -274,12 +283,18 @@ export default class RecipeViewPlugin extends Plugin {
 	}
 
 	async loadSettings() {
-		this.settings = Object.assign({}, DEFAULT_SETTINGS, migrateHeadingSettings(await this.loadData()));
+		const saved = await this.loadData();
+		this.settings = Object.assign({}, DEFAULT_SETTINGS, migrateHeadingSettings(saved));
 		// Guarantee at least one valid enabled system for the conversion engine.
 		const valid = this.settings.enabledSystems?.filter((s) => ALL_SYSTEMS.includes(s));
 		this.settings.enabledSystems = valid && valid.length > 0 ? valid : [UnitSystem.METRIC];
 		if (!isValidUnitRegex(this.settings.unitRegex)) this.settings.unitRegex = DEFAULT_UNIT;
 		this.settings.hiddenTags = (this.settings.hiddenTags ?? []).map((t) => t.trim()).filter((t) => t !== "");
+		// Earlier versions chose one of four fixed card styles; they become presets.
+		this.settings.cardDesign = loadDesign(saved ?? {});
+		const legacy = this.settings as unknown as Record<string, unknown>;
+		delete legacy.cardStyle;
+		delete legacy.momCornerArt;
 	}
 
 	/** Push the current unit settings into the conversion engine. */
@@ -372,6 +387,216 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 		this.tbspInput?.setValue(String(preset.tbspMl));
 		this.tspInput?.setValue(String(preset.tspMl));
 		await this.save();
+	}
+
+	/** Holds the card design settings, so they can be redrawn on their own. */
+	cardDesignEl: HTMLElement | null = null;
+	/** Counts preview renders, so a slow one can't replace a newer one. */
+	previewToken = 0;
+
+	/** The recipe to preview cards with: the open one, or a sample. */
+	previewRecipe(): { content: CardContent; name: string | null } {
+		const views = [
+			this.app.workspace.getActiveViewOfType(RecipeView),
+			...this.app.workspace.getLeavesOfType(VIEW_TYPE_RECIPE).map((leaf) => leaf.view),
+		];
+		for (const view of views) {
+			if (!(view instanceof RecipeView)) continue;
+			const content = view.cardContent();
+			if (content) return { content, name: view.file?.basename ?? content.title };
+		}
+		return { content: SAMPLE_RECIPE, name: null };
+	}
+
+	/** Draw the cards the current design makes into `el`. */
+	async renderPreview(el: HTMLElement) {
+		const token = ++this.previewToken;
+		const { content, name } = this.previewRecipe();
+		let cards: HTMLCanvasElement[];
+		try {
+			cards = await renderCardPreviews(this.app, this.plugin.settings.cardDesign, content, 720);
+		} catch (e) {
+			console.error('Recipe cards: card preview failed', e);
+			if (token === this.previewToken) el.setText("Couldn't draw the preview.");
+			return;
+		}
+		if (token !== this.previewToken) return;
+		el.empty();
+		const shown = cards.slice(0, 2);
+		for (const canvas of shown) el.appendChild(canvas);
+		const more = cards.length - shown.length;
+		el.createDiv({
+			cls: 'recipe-card-preview-note',
+			text: `${name ? `Preview of ${name}` : 'Preview with a sample recipe (open a recipe to preview it instead)'}`
+				+ ` · ${cards.length} card${cards.length === 1 ? '' : 's'}${more > 0 ? `, first ${shown.length} shown` : ''}`,
+		});
+	}
+
+	/**
+	 * The card design: a preset, then a control for each part. Choosing a
+	 * preset fills in the controls; changing a control makes the design custom.
+	 */
+	displayCardDesign() {
+		const el = this.cardDesignEl;
+		if (!el) return;
+		el.empty();
+		const settings = this.plugin.settings;
+		const design = settings.cardDesign;
+		let presetDropdown: DropdownComponent | null = null;
+		const showPreset = () => presetDropdown?.setValue(matchPreset(design) ?? 'custom');
+		let previewEl: HTMLElement | null = null;
+		const refreshPreview = debounce(() => {
+			if (previewEl) void this.renderPreview(previewEl);
+		}, 150, true);
+		/** Save a change; redraw when the controls shown depend on it. */
+		const changed = async (redraw = false) => {
+			await this.save();
+			if (redraw) this.displayCardDesign();
+			else {
+				showPreset();
+				refreshPreview();
+			}
+		};
+
+		const presets: Record<string, string> = {};
+		for (const [id, preset] of Object.entries(CARD_PRESETS)) presets[id] = preset.name;
+		presets.custom = 'Custom';
+		new Setting(el)
+			.setName('Card design')
+			.setDesc('The look of exported cards (PNG and PSD). Start from a preset, then change any part below.')
+			.addDropdown((dropdown) => {
+				presetDropdown = dropdown;
+				dropdown.addOptions(presets).onChange(async (value) => {
+					if (!(value in CARD_PRESETS)) return;
+					settings.cardDesign = applyPreset(value as CardPresetId, design);
+					await changed(true);
+				});
+				showPreset();
+			});
+
+		previewEl = el.createDiv({ cls: 'recipe-card-preview' });
+		void this.renderPreview(previewEl);
+
+		new Setting(el)
+			.setName('Layout')
+			.setDesc('Two columns puts the ingredients beside the directions. Index card writes one column on ruled lines, ingredients on the front and directions on the back, like Mom\'s cards.')
+			.addDropdown((dropdown) => dropdown
+				.addOptions(LAYOUT_NAMES)
+				.setValue(design.layout)
+				.onChange(async (value) => {
+					design.layout = value as CardDesign['layout'];
+					await changed();
+				}));
+
+		new Setting(el)
+			.setName('Font')
+			.setDesc('Typeface and colour of the title and text.')
+			.addDropdown((dropdown) => dropdown
+				.addOptions(FONT_TYPE_NAMES)
+				.setValue(design.font.type)
+				.onChange(async (value) => {
+					design.font.type = value as CardDesign['font']['type'];
+					await changed(true);
+				}))
+			.addColorPicker((picker) => picker
+				.setValue(design.font.color)
+				.onChange(async (value) => {
+					design.font.color = value;
+					await changed();
+				}));
+		const sizeSlider = (name: string, desc: string, key: 'size' | 'titleSize') => new Setting(el)
+			.setName(name)
+			.setDesc(desc)
+			.addSlider((slider) => slider
+				.setLimits(TEXT_SIZE_RANGE.min, TEXT_SIZE_RANGE.max, TEXT_SIZE_RANGE.step)
+				.setValue(design.font[key])
+				.setDynamicTooltip()
+				.onChange(async (value) => {
+					design.font[key] = value;
+					await changed();
+				}))
+			.addExtraButton((button) => button
+				.setIcon('reset')
+				.setTooltip('Reset to 100%')
+				.onClick(async () => {
+					design.font[key] = 100;
+					await changed(true);
+				}));
+		sizeSlider('Text size', 'Size of the ingredients, directions and notes, as a percentage of the layout\'s own. Lines are spaced to match, so larger text may need more cards.', 'size');
+		sizeSlider('Title size', 'Size of the title, as a percentage of the layout\'s own. A title too long for the card is still made smaller to fit.', 'titleSize');
+		if (design.font.type === 'custom') {
+			new Setting(el)
+				.setName('Installed font')
+				.setDesc('Name of a font installed on this computer. Photoshop needs it too to keep it in PSD text layers.')
+				.addText((text) => text
+					.setPlaceholder('Georgia')
+					.setValue(design.font.custom)
+					.onChange(async (value) => {
+						design.font.custom = value.trim();
+						await changed();
+					}));
+		}
+
+		const styled = (
+			name: string, desc: string, options: Record<string, string>,
+			part: { style: string; color: string },
+		) => new Setting(el)
+			.setName(name)
+			.setDesc(desc)
+			.addDropdown((dropdown) => dropdown
+				.addOptions(options)
+				.setValue(part.style)
+				.onChange(async (value) => {
+					part.style = value;
+					await changed();
+				}))
+			.addColorPicker((picker) => picker
+				.setValue(part.color)
+				.onChange(async (value) => {
+					part.color = value;
+					await changed();
+				}));
+		styled('Title divider', 'The line under the title: the template\'s ornament, a line, or none.',
+			DIVIDER_STYLE_NAMES, design.titleDivider);
+		styled('Ingredients divider', 'Between the ingredients and the directions. On an index card it\'s a line across the blank row between them (an ornament is drawn as a solid line).',
+			DIVIDER_STYLE_NAMES, design.ingredientsDivider);
+		styled('Text lines', 'Ruled lines under the text, as on a lined card.', TEXT_LINE_STYLE_NAMES, design.textLines);
+
+		new Setting(el)
+			.setName('Corner accent')
+			.setDesc('A picture in one corner of the first card. The colour is used for drawn accents; the scan and an image keep their own colours.')
+			.addDropdown((dropdown) => dropdown
+				.addOptions(ACCENT_STYLE_NAMES)
+				.setValue(design.accent.style)
+				.onChange(async (value) => {
+					design.accent.style = value as CardDesign['accent']['style'];
+					await changed(true);
+				}))
+			.addDropdown((dropdown) => dropdown
+				.addOptions(ACCENT_LOCATION_NAMES)
+				.setValue(design.accent.location)
+				.onChange(async (value) => {
+					design.accent.location = value as CardDesign['accent']['location'];
+					await changed();
+				}))
+			.addColorPicker((picker) => picker
+				.setValue(design.accent.color)
+				.onChange(async (value) => {
+					design.accent.color = value;
+					await changed();
+				}));
+		if (design.accent.style === 'image') {
+			new Setting(el)
+				.setName('Accent image')
+				.setDesc('Vault path of the picture, such as art cut from a photo of a card; a PNG with a transparent background works best. If it can\'t be loaded, the card gets drawn blueberries.')
+				.addText((text) => text
+					.setPlaceholder('Images/Card art.png')
+					.setValue(design.accent.image)
+					.onChange(async (value) => {
+						design.accent.image = value.trim();
+						await changed();
+					}));
+		}
 	}
 
 	display(): void {
@@ -649,13 +874,16 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 			.setDesc('Vault folder that exported recipe cards (PNG or PSD) and full pages (PDF) are saved to, named after the note. Exporting again replaces the earlier files. Leave blank for the vault root.')
 			.addText((text) =>
 				text
-					.setPlaceholder('Recipe card exports')
+					.setPlaceholder('Exports')
 					.setValue(this.plugin.settings.exportFolder)
 					.onChange(async (value) => {
 						this.plugin.settings.exportFolder = value.trim();
 						await this.save();
 					})
 			);
+
+		this.cardDesignEl = containerEl.createDiv();
+		this.displayCardDesign();
 
 		new Setting(containerEl)
 			.setName("Recipe import")
@@ -666,7 +894,7 @@ class RecipeViewSettingsTab extends PluginSettingTab {
 			.setDesc('Vault folder that recipes imported from web pages are saved to, named after the recipe. Imported notes get the recipe tag above, so they open as recipes. Leave blank for the vault root.')
 			.addText((text) =>
 				text
-					.setPlaceholder('Imported recipes')
+					.setPlaceholder('Imports')
 					.setValue(this.plugin.settings.importFolder)
 					.onChange(async (value) => {
 						this.plugin.settings.importFolder = value.trim();

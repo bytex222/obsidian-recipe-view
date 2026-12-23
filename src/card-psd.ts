@@ -1,7 +1,6 @@
 import { Layer, Psd, writePsd } from "ag-psd";
-import { CardLayout, CardTextBlock, Measure, psdText } from "./card-layout";
-import { Bounds, Ctx, drawCard, drawShape, drawTextBlock, drawTitle, shapeBounds, textBounds, titleBounds } from "./card-render";
-import { BODY, CARD_DPI, CARD_HEIGHT, CARD_WIDTH, FONT_PS_NAME, ORNAMENTS, OrnamentShape, PSD_TEXT_SCALE, TITLE } from "./card-template";
+import { Bounds, CardLayer, Ctx, PlacedShape, drawLayers, drawShape, shapeBounds } from "./card-render";
+import { CARD_DPI, CARD_HEIGHT, CARD_WIDTH, PSD_TEXT_SCALE } from "./card-template";
 
 /**
  * Where canvases come from: the DOM in Obsidian, or a canvas library when
@@ -14,22 +13,29 @@ export interface CanvasEnv {
 
 /** A canvas covering `bounds`, drawn in card coordinates. */
 function layerCanvas(env: CanvasEnv, bounds: Bounds, draw: (ctx: Ctx) => void): HTMLCanvasElement {
-	const canvas = env.create(bounds.right - bounds.left, bounds.bottom - bounds.top);
+	const canvas = env.create(Math.max(1, bounds.right - bounds.left), Math.max(1, bounds.bottom - bounds.top));
 	const ctx = env.context(canvas);
 	ctx.translate(-bounds.left, -bounds.top);
 	draw(ctx);
 	return canvas;
 }
 
-const BLACK = { r: 0, g: 0, b: 0 };
+type Rgb = { r: number; g: number; b: number };
 
-function shapeLayer(env: CanvasEnv, shape: OrnamentShape, dx: number): Layer {
-	const bounds = shapeBounds(shape, dx);
+export function hexToRgb(hex: string): Rgb {
+	const n = parseInt(hex.replace("#", ""), 16);
+	return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+/** One vector shape, editable in Photoshop. */
+function shapeLayer(env: CanvasEnv, { shape, dx, dy, color }: PlacedShape): Layer {
+	const bounds = shapeBounds(shape, dx, dy);
+	const rgb = hexToRgb(color);
 	return {
 		name: shape.name,
 		left: bounds.left,
 		top: bounds.top,
-		canvas: layerCanvas(env, bounds, (ctx) => drawShape(ctx, shape, dx)),
+		canvas: layerCanvas(env, bounds, (ctx) => drawShape(ctx, shape, dx, dy, color)),
 		vectorMask: {
 			paths: [{
 				open: !shape.closed,
@@ -37,11 +43,11 @@ function shapeLayer(env: CanvasEnv, shape: OrnamentShape, dx: number): Layer {
 				fillRule: "non-zero",
 				knots: shape.knots.map((k) => ({
 					linked: true,
-					points: k.map((v, i) => (i % 2 === 0 ? v + dx : v)),
+					points: k.map((v, i) => (i % 2 === 0 ? v + dx : v + dy)),
 				})),
 			}],
 		},
-		vectorFill: { type: "color", color: BLACK },
+		vectorFill: { type: "color", color: rgb },
 		vectorStroke: shape.stroke > 0
 			? {
 				strokeEnabled: true,
@@ -50,80 +56,67 @@ function shapeLayer(env: CanvasEnv, shape: OrnamentShape, dx: number): Layer {
 				lineCapType: "round",
 				lineJoinType: "round",
 				lineAlignment: "center",
-				content: { type: "color", color: BLACK },
+				content: { type: "color", color: rgb },
 			}
 			: { strokeEnabled: false, fillEnabled: true },
 	};
 }
 
-function textLayer(
-	env: CanvasEnv, name: string, text: string, x: number, baseline: number, sizePx: number,
-	justification: "left" | "center", bounds: Bounds, draw: (ctx: Ctx) => void,
-): Layer {
+function textLayer(env: CanvasEnv, layer: Extract<CardLayer, { kind: "text" }>): Layer {
 	const scale = PSD_TEXT_SCALE;
+	const { text, underlined } = layer;
+	// Style runs cover the whole text; underlined ones mark headings.
+	const styleRuns: { length: number; style: { underline: boolean } }[] = [];
+	let at = 0;
+	for (const u of underlined) {
+		if (u.start > at) styleRuns.push({ length: u.start - at, style: { underline: false } });
+		styleRuns.push({ length: u.length, style: { underline: true } });
+		at = u.start + u.length;
+	}
+	if (styleRuns.length > 0 && at < text.length) styleRuns.push({ length: text.length - at, style: { underline: false } });
 	return {
-		name,
-		left: bounds.left,
-		top: bounds.top,
-		canvas: layerCanvas(env, bounds, draw),
+		name: layer.name,
+		left: layer.bounds.left,
+		top: layer.bounds.top,
+		canvas: layerCanvas(env, layer.bounds, layer.draw),
 		text: {
 			text,
 			// Point text: the origin is the first line's baseline.
-			transform: [scale, 0, 0, scale, x, baseline],
+			transform: [scale, 0, 0, scale, layer.x, layer.baseline],
 			antiAlias: "sharp",
 			style: {
-				font: { name: FONT_PS_NAME },
-				fontSize: sizePx / scale,
-				fillColor: BLACK,
+				font: { name: layer.font.psName },
+				fontSize: layer.size / scale,
+				fillColor: hexToRgb(layer.font.color),
 				autoLeading: false,
-				leading: BODY.lineHeight / scale,
+				leading: layer.leading / scale,
 			},
-			paragraphStyle: { justification },
+			...(styleRuns.length > 0 ? { styleRuns } : {}),
+			paragraphStyle: { justification: layer.align },
 		},
 	};
 }
 
-function bodyLayer(env: CanvasEnv, name: string, block: CardTextBlock, measure: Measure): Layer {
-	return textLayer(
-		env, name, psdText(block), block.x, block.firstBaseline, BODY.size, "left",
-		textBounds(block, (t) => measure(t, BODY.size)),
-		(ctx) => drawTextBlock(ctx, block),
-	);
+function psdLayer(env: CanvasEnv, layer: CardLayer): Layer {
+	if (layer.kind === "shapes") {
+		return { name: layer.name, opened: false, children: layer.shapes.map((s) => shapeLayer(env, s)) };
+	}
+	if (layer.kind === "text") return textLayer(env, layer);
+	return { name: layer.name, left: layer.bounds.left, top: layer.bounds.top, canvas: layerCanvas(env, layer.bounds, layer.draw) };
 }
 
-/** A layered PSD laid out like the template: shapes and live text. */
-export function buildCardPsd(card: CardLayout, measure: Measure, env: CanvasEnv): ArrayBuffer {
+/**
+ * A layered PSD of one card: a white background, then each layer: vector
+ * shapes for ornaments, live text, and pixels for everything else.
+ */
+export function buildCardPsd(layers: CardLayer[], env: CanvasEnv): ArrayBuffer {
 	const background = env.create(CARD_WIDTH, CARD_HEIGHT);
 	const bg = env.context(background);
 	bg.fillStyle = "#fff";
 	bg.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-	// Layers are listed bottom to top.
-	const children: Layer[] = [{ name: "Background", left: 0, top: 0, canvas: background }];
-	children.push({
-		name: "Title Line",
-		opened: false,
-		children: ORNAMENTS["Title Line"].map((s) => shapeLayer(env, s, 0)),
-	});
-	if (card.dividerX !== null) {
-		const dx = card.dividerX;
-		children.push({
-			name: "Ingredients Divider",
-			opened: false,
-			children: ORNAMENTS["Ingredients Divider"].map((s) => shapeLayer(env, s, dx)),
-		});
-	}
-	const titleWidth = measure(card.title, card.titleSize);
-	children.push(textLayer(
-		env, card.title, card.title, TITLE.x, TITLE.baseline, card.titleSize, "center",
-		titleBounds(card, titleWidth), (ctx) => drawTitle(ctx, card),
-	));
-	if (card.ingredients) children.push(bodyLayer(env, "Ingredients", card.ingredients, measure));
-	if (card.directions) children.push(bodyLayer(env, "Directions", card.directions, measure));
-	if (card.notes) children.push(bodyLayer(env, "Notes", card.notes, measure));
-
 	const composite = env.create(CARD_WIDTH, CARD_HEIGHT);
-	drawCard(env.context(composite), card);
+	drawLayers(env.context(composite), layers);
 
 	const psd: Psd = {
 		width: CARD_WIDTH,
@@ -139,7 +132,8 @@ export function buildCardPsd(card: CardLayout, measure: Measure, env: CanvasEnv)
 				heightUnit: "Inches",
 			},
 		},
-		children,
+		// Layers are listed bottom to top.
+		children: [{ name: "Background", left: 0, top: 0, canvas: background }, ...layers.map((l) => psdLayer(env, l))],
 	};
 	return writePsd(psd, { invalidateTextLayers: true, generateThumbnail: true });
 }

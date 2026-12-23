@@ -3,7 +3,8 @@ import { Component, EditableFileView, Keymap, Menu, Notice, Scope, TFile, Worksp
 import RecipeCard from "./RecipeCard.svelte"
 import FindBar from "./FindBar.svelte";
 import { ParsedRecipe, parseRecipeMarkdown } from "./parsing";
-import { CardExportFormat, exportRecipeCards, exportRecipePage } from "./card-export";
+import { CardExportFormat, exportRecipeCards, exportRecipePage, readCardContent } from "./card-export";
+import type { CardContent } from "./card-layout";
 import { parseImageProperty } from "./images";
 import { openImageZoom, closeImageZoom } from "./lightbox";
 import { UnitSystem } from "./quantities";
@@ -75,7 +76,7 @@ export class RecipeView extends EditableFileView {
         this.addAction("download", "Export recipe", (evt) => {
             const menu = new Menu();
             menu.addItem((item) => item
-                .setTitle("Export as image (PNG)")
+                .setTitle("Export recipe card (PNG)")
                 .setIcon("image")
                 .onClick(() => this.exportCard("png")));
             menu.addItem((item) => item
@@ -320,6 +321,14 @@ export class RecipeView extends EditableFileView {
         this.renderedText = text;
     }
 
+    /** The recipe as shown, ready to lay out on cards; null before it has rendered. */
+    cardContent(): CardContent | null {
+        const file = this.file;
+        const recipe = this.parsedRecipe;
+        if (!file || !recipe) return null;
+        return readCardContent(this.contentEl, recipe.title || file.basename, recipe.exportBlocks);
+    }
+
     /**
      * Save the recipe as it is shown (servings, units) in the export folder,
      * named after the note: as 6 × 4 inch cards (PNG, PSD) or a Letter page (PDF).
@@ -340,7 +349,11 @@ export class RecipeView extends EditableFileView {
             };
             const paths = format === "pdf"
                 ? [await exportRecipePage(this.app, request)]
-                : await exportRecipeCards(this.app, { ...request, format });
+                : await exportRecipeCards(this.app, {
+                    ...request,
+                    format,
+                    design: this.plugin.settings.cardDesign,
+                });
             progress.hide();
             new Notice(paths.length === 1
                 ? `Exported ${paths[0]}`

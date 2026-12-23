@@ -126,3 +126,31 @@ settings:
 .recipe-import-modal .mod-warning {
   color: var(--text-error);
 }
+
+/* Card design preview in the settings: stays in view while the controls below it scroll. */
+.recipe-card-preview {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) 0;
+  min-height: 120px;
+  background: var(--background-primary);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.recipe-card-preview canvas {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-s);
+}
+
+.recipe-card-preview-note {
+  grid-column: 1 / -1;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}

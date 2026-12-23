@@ -1,6 +1,6 @@
 import { describe, expect, test } from "@jest/globals";
 import { SourceBlock } from "./card-layout";
-import { PAGE, PAGE_HEIGHT, PAGE_WIDTH, PageMeasure, PageOp, TextOp, buildPageContent, layoutPages } from "./page-layout";
+import { PAGE, PAGE_HEIGHT, PAGE_WIDTH, PageMeasure, PageOp, TextOp, buildPageContent, cssColorToHex, layoutPages } from "./page-layout";
 
 /** Every character is half the font size wide; bold a little wider. */
 const measure: PageMeasure = (text, size, bold) => text.length * size * (bold ? 0.55 : 0.5);
@@ -127,5 +127,35 @@ describe("layoutPages", () => {
 		const keys = ops.filter((o): o is TextOp => o.kind === "text" && o.text.startsWith("key"));
 		keys.forEach((k) => expect(k.y).toBeGreaterThan(find(ops, "Pie")!.y));
 		keys.forEach((k) => expect(k.x).toBeLessThan(PAGE_WIDTH - PAGE.margin));
+	});
+});
+
+describe("property colour", () => {
+	const properties = [{ key: "Servings", value: "8" }];
+	const keyColor = (content: ReturnType<typeof buildPageContent>) =>
+		layoutPages(content, measure)[0].ops.find((o): o is TextOp => o.kind === "text" && o.text === "Servings")!.color;
+
+	test("property names use the given accent", () => {
+		expect(keyColor(buildPageContent("Pie", properties, false, [], "#e93147"))).toBe("#e93147");
+	});
+
+	test("defaults to Obsidian's accent", () => {
+		expect(keyColor(buildPageContent("Pie", properties, false, []))).toBe(PAGE.colors.accent);
+	});
+});
+
+describe("cssColorToHex", () => {
+	test("reads computed colours", () => {
+		expect(cssColorToHex("rgb(233, 49, 71)")).toBe("#e93147");
+		expect(cssColorToHex("rgba(0, 128, 255, 0.5)")).toBe("#0080ff");
+		expect(cssColorToHex("rgb(10 20 30 / 1)")).toBe("#0a141e");
+		expect(cssColorToHex("#ABCDEF")).toBe("#abcdef");
+	});
+
+	test("rejects unreadable or transparent colours", () => {
+		expect(cssColorToHex("rgba(0, 0, 0, 0)")).toBeNull();
+		expect(cssColorToHex("hsl(10, 50%, 50%)")).toBeNull();
+		expect(cssColorToHex("")).toBeNull();
+		expect(cssColorToHex(null)).toBeNull();
 	});
 });

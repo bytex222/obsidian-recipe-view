@@ -40,8 +40,8 @@ const context = await esbuild.context({
 	sourcemap: prod ? false : "inline",
 	treeShaking: true,
 	outfile: "main.js",
-	// The recipe card export font ships inside main.js.
-	loader: { ".ttf": "binary" },
+	// The recipe card export fonts and the scan of Mom's berries ship inside main.js.
+	loader: { ".ttf": "binary", ".png": "binary" },
 	plugins: [
 		esbuildSvelte({
 			compilerOptions: { css: "injected" },
